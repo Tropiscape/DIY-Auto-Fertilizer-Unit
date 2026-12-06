@@ -48,10 +48,10 @@ const char* ntpServer = "pool.ntp.org";  // Server to sync time with
 constexpr int timeFormat = 0;            // 0 for 12-hour; 1 for 24-hour
 
 // Pump Calibration
-constexpr float doseAmount = 1.0;           // Duration of the dose in Milliliters (ml).
-constexpr unsigned long DOSE_WINDOW = 300;  // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
-constexpr float PUMP_CALIBRATION = 1.04;    // Pump calibration factor (for 1 mL/sec). Modify this when testing for accuracy against a certain length of time. The formula is (<x mL> / <total time tested in seconds>).
-constexpr float PUMP_OVERFLOW_VALUE = 0.9;  // Some pumps tend to overshoot dosage by 0.1 mL. This is a value to account for that. If you find that you are off by a different number, please change this!
+constexpr float doseAmount = 1.0;         // Duration of the dose in Milliliters (ml).
+constexpr float PUMP_CALIBRATION = 1.04;  // Pump calibration factor (for 1 mL/sec). Modify this when testing for accuracy against a certain length of time. The formula is (<x mL> / <total time tested in seconds>).
+constexpr float PUMP_OVERSHOOT_ML = 0.1;  // Some pumps tend to overshoot dosage by 0.1 mL. This is a value to account for that. If you find that you are off by a different number, please change this!
+constexpr long DOSE_WINDOW = 300;         // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
 
 DoseTime doseSchedule[MAX_DOSES] = {
   // Format: { Day, Hour (24hr Format), Minute }
@@ -70,17 +70,14 @@ DoseTime doseSchedule[MAX_DOSES] = {
 // -----------------------------------------------------------------------------------
 
 // Constants
-constexpr int PUMP_PIN = D6;    // Pin connected to the pump (WeMos D1 mini D6)
-constexpr int BUTTON_PIN = D7;  // Pin connected to the manual dose button (WeMos D1 mini D7)
-constexpr unsigned int wiFiPower = 15;
-
-constexpr uint8_t PUMP_ACTIVE_STATUS = HIGH;  // Relay/driver that turns the pump on
-constexpr uint8_t PUMP_IDLE_STATUS = (PUMP_ACTIVE_STATUS == HIGH) ? LOW : HIGH;
-
+constexpr int PUMP_PIN = D6;
+constexpr int BUTTON_PIN = D7;
 constexpr unsigned long DEBOUNCE_DELAY = 50;             // Delay for button debounce (in milliseconds)
 constexpr unsigned long DISPLAY_UPDATE_INTERVAL = 1000;  // Interval for updating the display (in milliseconds)
-
-constexpr unsigned long PUMP_DURATION = static_cast<unsigned long>((doseAmount / PUMP_CALIBRATION) * PUMP_OVERFLOW_VALUE * 1000.0 + 0.5);
+constexpr unsigned int WIFI_POWER = 15;                  // Low-Power WiFi mode
+constexpr uint8_t PUMP_ACTIVE_STATUS = HIGH;             // Relay/driver that turns the pump on
+constexpr uint8_t PUMP_IDLE_STATUS = (PUMP_ACTIVE_STATUS == HIGH) ? LOW : HIGH;
+constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
 
 // Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
 constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION * 1.01;
@@ -89,8 +86,10 @@ constexpr unsigned long SECONDS_PER_HOUR = 3600;
 constexpr unsigned long SECONDS_PER_DAY = 86400;
 constexpr unsigned long SECONDS_PER_WEEK = 604800;
 constexpr unsigned long WIFI_TIMEOUT = 30000;
-constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;  // Time to display message after successful pump
-constexpr time_t MIN_VALID_EPOCH = 946684800;          // Jan 1, 2000 UTC => for NTP syncs in setup
+constexpr unsigned long NTP_TIMEOUT = 10000;
+constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
+constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
+constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
 
 constexpr char scheduleFile[] = "/schedule.json";
 constexpr char tempFile[] = "/schedule.tmp";
@@ -109,13 +108,13 @@ unsigned long lastDebounceTime = 0;
 unsigned long lastDisplayUpdate = 0;
 unsigned long lastNTPUpdate = 0;
 unsigned long pumpStartTime = 0;
-unsigned int numDoses = 0;
-unsigned int currentDoseIndex = 0;
+int numDoses = 0;
+int currentDoseIndex = 0;
 uint32_t currentScheduleHash = 0;
 int lastButtonState = HIGH;
 int buttonState = HIGH;
 bool pumpActivated = false;
-bool doseFiredInWindow = false;
+bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
 
 // -----------------------------------------------------------------------------------
 
@@ -168,8 +167,8 @@ void connectToWiFi() {
   lcd.setCursor(0, 0);
   lcd.print("Connecting WiFi");
 
-  WiFi.mode(WIFI_STA);             // Station Mode Only. Prevents the doser from acting like an access point.
-  WiFi.setOutputPower(wiFiPower);  // using 15 dBm for lower power consumption.
+  WiFi.mode(WIFI_STA);              // Station Mode Only. Prevents the doser from acting like an access point.
+  WiFi.setOutputPower(WIFI_POWER);  // using 15 dBm for lower power consumption.
   WiFi.begin(ssid, password);
 
   unsigned long start = millis();
@@ -339,7 +338,7 @@ long doseTimeToSeconds(DoseTime doseTime) {
          + doseTime.minute * SECONDS_PER_MINUTE;
 }
 
-void sortSchedule(DoseTime* schedule, unsigned int numberOfDoses) {
+void sortSchedule(DoseTime* schedule, int numberOfDoses) {
   // This function also removes duplicates.
   // The main method is moving unique entries to the front of the array
   // Any duplicate entries are at the back and can easily be indexed out.
@@ -350,7 +349,7 @@ void sortSchedule(DoseTime* schedule, unsigned int numberOfDoses) {
   }
 
   // Remove invalid entries first
-  unsigned int validCount = 0;  // Can never be zero!
+  int validCount = 0;  // Can never be zero!
   for (int i = 0; i < numberOfDoses; i++) {
     DoseTime* doseDate = &schedule[i];
 
@@ -428,9 +427,9 @@ void printSchedule() {
   Serial.println(numDoses);
   Serial.println(F("-------------------------------------------------"));
 
-  for (unsigned int i = 0; i < numDoses; i++) {
-    unsigned int hour = doseSchedule[i].hour;
-    unsigned int minute = doseSchedule[i].minute;
+  for (int i = 0; i < numDoses; i++) {
+    int hour = doseSchedule[i].hour;
+    int minute = doseSchedule[i].minute;
 
     Serial.print(F("Dose "));
     Serial.print(i + 1);
@@ -461,9 +460,9 @@ void printSchedule() {
 }
 
 // Obtain initial dose with respect to the current day. This is only ran once during setup.
-void initIndex(DoseTime* schedule, unsigned int size) {
+void initIndex(DoseTime* schedule, int size) {
 
-  if (size == 0) {
+  if (size <= 0) {
     Serial.println(F("initIndex() - Schedule needs to be larger than 0!"));
     return;
   }
@@ -653,7 +652,7 @@ bool loadSchedule() {
 
     DoseTime entry;
 
-    // Using '| -1' to catch any missing JsonArray keys
+    // Using 'dose[] | -1' to catch any missing JsonArray keys
     entry.weekday = dose["weekday"] | -1;
     entry.hour = dose["hour"] | -1;
     entry.minute = dose["minute"] | -1;
@@ -798,6 +797,8 @@ void stopPump(const char* reason) {
 //----------------------------------------------------------------------------------------------
 // Button Operations
 
+// Be aware that manual doses do not have any 'dose caps'.
+// You can just keep pumping until the button breaks
 void handleButtonPress() {
   static unsigned long lastDebounceTime = 0;
   static int lastButtonState = HIGH;
