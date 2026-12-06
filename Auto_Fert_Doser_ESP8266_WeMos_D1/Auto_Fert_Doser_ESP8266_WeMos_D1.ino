@@ -43,7 +43,6 @@ constexpr char password[] = "<PASSWORD HERE>";
 
 // Timezones can be found here:
 // https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
-const char* timezone = "<+06>+6";        // ex. GMT -6
 // TODO(#11): Replace the raw POSIX string, whose sign is inverted ("<+06>+6" is actually UTC-6). Two built-in options:
 
 //~   1) Named zone from the core's <TZ.h>, which handles DST: #define TIMEZONE TZ_America_Chicago, then configTzTime(TIMEZONE, ntpServer). Must be a #define, because TZ_* values are PSTR(), which only works inside functions.
@@ -294,10 +293,12 @@ void initTime() {
 
 void initDoseSchedule() {
   Serial.println(F("Loading schedule..."));
-  const unsigned int scheduleSize = sizeof(doseSchedule) / sizeof(doseSchedule[0]);
+  lcd.setCursor(0, 0);
+  lcd.print("Loading");
+  lcd.setCursor(0, 1);
+  lcd.print("Schedule...");
 
-  // sortSchedule() will also update numDoses
-  sortSchedule(doseSchedule, scheduleSize);
+  loadUserSchedule();
   currentScheduleHash = createHash(doseSchedule, numDoses);
 
   if (numDoses == 0) {
@@ -311,7 +312,8 @@ void initDoseSchedule() {
     sortSchedule(doseSchedule, numDoses);
     Serial.println(F("Loaded schedule from flash!"));
   } else {
-    // Corrupted file, no file, or schedule has changed
+    // Corrupted file, no file, or schedule has been changed.
+    loadUserSchedule();
     if (saveSchedule()) {
       Serial.println(F("Created new schedule and stored in flash"));
     } else {
