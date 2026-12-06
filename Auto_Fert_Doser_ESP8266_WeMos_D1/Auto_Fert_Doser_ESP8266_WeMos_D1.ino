@@ -386,10 +386,12 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
     return;
   }
 
-  // This section also removes any duplicates found.
-  // Track the number of unique doses.
-  unsigned int uniqueDose = 0;  // Can never be zero!
+  removeDuplicates(schedule);
+}
 
+// Removes any duplicate doses
+void removeDuplicates(DoseTime* schedule) {
+  int uniqueDose = 0;
   for (int i = 1; i < numDoses; i++) {
     // If the current element is not a duplicate of the previous element
     // Move unique dose to the front of the schedule.
