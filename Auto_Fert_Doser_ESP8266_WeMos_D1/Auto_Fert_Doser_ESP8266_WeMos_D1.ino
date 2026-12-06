@@ -4,7 +4,6 @@
 #include <LiquidCrystal_I2C.h>
 #include <AceSorting.h>
 #include <LittleFS.h>
-#include <FS.h>
 #include <ArduinoJson.h>
 
 #define D6 12
