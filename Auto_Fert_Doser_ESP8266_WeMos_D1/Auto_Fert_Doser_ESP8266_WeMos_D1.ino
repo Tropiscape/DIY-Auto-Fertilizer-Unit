@@ -739,15 +739,6 @@ void handlePumpOperation() {
   } else if (elapsed >= PUMP_DURATION) {
     Serial.println(F("Pump duration reached, stopping pump!"));
     stopPump("Dose Complete");
-  } else {
-    static unsigned long lastStatusUpdate = 0;
-
-    // Update every second for higher accuracy and to prevent hammering the I2C bus every loop pass
-    if (millis() - lastStatusUpdate >= 1000) {
-      lastStatusUpdate = millis();
-      lcd.setCursor(0, 1);
-      lcd.print("Pump Running...");
-    }
   }
 }
 
