@@ -827,7 +827,7 @@ void runPump(const char* reason) {
   lcd.clear();
   lcd.setCursor(0, 0);
   // Default reason message if nothing is passed for the reason parameter
-  if (reason != nullptr) {
+  if (reason == nullptr) {
     lcd.print("Pumping!");
   } else {
     lcd.print(reason);
