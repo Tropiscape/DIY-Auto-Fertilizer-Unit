@@ -58,7 +58,7 @@ DoseTime doseSchedule[MAX_DOSES] = {
   // Ex. {SATURDAY, 13, 0} = Saturday @ 1:00 pm or 13:00.
   // Min Hour = 0; Max Hour = 23 (Hour 24 == 0)
   // Min Minute = 0; Max Minute = 59 (Minute 60 == 0)
-  // Out of bounds numbers will be automatically assigned to 0.
+  // Entries that are out of bounds are DROPPED!
   { SUNDAY, 9, 0 },
   { MONDAY, 9, 0 },
   { TUESDAY, 9, 0 },
@@ -93,7 +93,7 @@ constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV25
 
 constexpr char scheduleFile[] = "/schedule.json";
 constexpr char tempFile[] = "/schedule.tmp";
-constexpr char currentIndexFile[] = "/currentDoseIndex.json";
+// constexpr char currentIndexFile[] = "/currentDoseIndex.json";
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
