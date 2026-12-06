@@ -758,13 +758,17 @@ void runPump(const char* reason) {
   }
 
   Serial.println(F("Pump running!"));
-  pumpActivated = true;
-  pumpStartTime = millis();
-
   lcd.clear();
   lcd.setCursor(0, 0);
-  lcd.print(reason);
+  // Default reason message if nothing is passed for the reason parameter
+  if (reason != nullptr) {
+    lcd.print("Pumping!");
+  } else {
+    lcd.print(reason);
+  }
 
+  pumpActivated = true;
+  pumpStartTime = millis();
   digitalWrite(PUMP_PIN, PUMP_ACTIVE_STATUS);
 }
 
@@ -779,7 +783,14 @@ void stopPump(const char* reason) {
 
   lcd.clear();
   lcd.setCursor(0, 0);
-  lcd.print("Pump stopped");
+
+  // Default reason message if nothing is passed for the reason parameter
+  if (reason == nullptr) {
+    lcd.print("Pump Stopped");
+  } else {
+    lcd.print(reason);
+  }
+
   lcd.setCursor(0, 1);
   lcd.print("Duration: ");
   float runtimeDuration = pumpRuntime / 1000.0;
