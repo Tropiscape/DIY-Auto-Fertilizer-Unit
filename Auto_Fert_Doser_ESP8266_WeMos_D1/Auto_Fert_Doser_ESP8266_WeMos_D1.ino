@@ -104,9 +104,10 @@ static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zer
 static_assert(PUMP_OVERFLOW_VALUE > 0.0, "PUMP_OVERFLOW_VALUE must be greater than zero!");
 
 // Global variables
-unsigned long lastDebounceTime = 0;
+// TODO(#12): Remove the commented-out globals below.
+// unsigned long lastDebounceTime = 0;
 unsigned long lastDisplayUpdate = 0;
-unsigned long lastNTPUpdate = 0;
+// unsigned long lastNTPUpdate = 0;
 unsigned long pumpStartTime = 0;
 int numDoses = 0;
 int currentDoseIndex = 0;
