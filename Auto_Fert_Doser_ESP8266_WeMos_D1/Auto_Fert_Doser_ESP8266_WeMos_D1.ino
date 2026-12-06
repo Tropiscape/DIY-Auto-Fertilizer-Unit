@@ -407,8 +407,8 @@ bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
   return date1.minute < date2.minute;
 }
 
-bool isLastEntryInSchedule() {
-  if (currentDoseIndex + 1 > numDoses) {
+bool isCurrentDoseLastEntry() {
+  if (currentDoseIndex + 1 >= numDoses) {
     return true;
   }
 
@@ -486,7 +486,7 @@ void initIndex(DoseTime* schedule, int size) {
 // Obtain and update next dose
 void updateNextDose() {
   // Wrap around to the first scheduled dose if at the end of schedule list.
-  if (currentDoseIndex + 1 >= numDoses) {
+  if (isCurrentDoseLastEntry()) {
     currentDoseIndex = 0;
   } else {
     currentDoseIndex++;
