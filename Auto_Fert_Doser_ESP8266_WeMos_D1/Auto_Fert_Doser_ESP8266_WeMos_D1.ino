@@ -38,14 +38,20 @@ struct DoseTime {
 // CHANGE THESE TO CUSTOMIZE SETTINGS
 
 // Wi-Fi Settings
-const char* ssid = "<WI-FI NETWORK NAME HERE>";
-const char* password = "<PASSWORD HERE>";
+constexpr char ssid[] = "<WI-FI NETWORK NAME HERE>";
+constexpr char password[] = "<PASSWORD HERE>";
 
 // Timezones can be found here:
 // https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
 const char* timezone = "<+06>+6";        // ex. GMT -6
-const char* ntpServer = "pool.ntp.org";  // Server to sync time with
-constexpr int timeFormat = 0;            // 0 for 12-hour; 1 for 24-hour
+// TODO(#11): Replace the raw POSIX string, whose sign is inverted ("<+06>+6" is actually UTC-6). Two built-in options:
+
+//~   1) Named zone from the core's <TZ.h>, which handles DST: #define TIMEZONE TZ_America_Chicago, then configTzTime(TIMEZONE, ntpServer). Must be a #define, because TZ_* values are PSTR(), which only works inside functions.
+constexpr char timezone[] = "<+06>+6";              // ex. GMT -6
+constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
+constexpr char ntpServer2[] = "pool.ntp.org";       // Backup server 2
+constexpr char ntpServer3[] = "ntp.netnode.se";   // Backup server 3
+constexpr int timeFormat = 0;                  // 0 for 12-hour; 1 for 24-hour
 
 // Pump Calibration
 constexpr float doseAmount = 1.0;         // Duration of the dose in Milliliters (ml).
@@ -85,8 +91,8 @@ constexpr unsigned long SECONDS_PER_MINUTE = 60;
 constexpr unsigned long SECONDS_PER_HOUR = 3600;
 constexpr unsigned long SECONDS_PER_DAY = 86400;
 constexpr unsigned long SECONDS_PER_WEEK = 604800;
-constexpr unsigned long WIFI_TIMEOUT = 30000;
-constexpr unsigned long NTP_TIMEOUT = 10000;
+constexpr unsigned long WIFI_TIMEOUT = 30000;                       // 30 second timeout
+constexpr unsigned long NTP_TIMEOUT = 45000;                        // 45 second timeout
 constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
 constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
 constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
@@ -111,6 +117,7 @@ static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zer
 static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than zero!");
 static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
 static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
+static_assert(timeFormat == 0 || timeFormat == 1, "timeFormat must be 0 (12-hour) or 1 (24-hour)!");
 
 volatile bool failsafeTripped = false;
 
@@ -264,13 +271,24 @@ void printPumpPinsConfig() {
 }
 
 void initTime() {
-  configTzTime(timezone, ntpServer);
+  configTzTime(timezone, ntpServer1, ntpServer2, ntpServer3);
 
-  // Wait until time is retrieved for the first time.
-  time_t now = time(nullptr);
-  while (now < MIN_VALID_EPOCH) {
-    delay(100);
-    now = time(nullptr);
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("Syncing");
+  lcd.setCursor(0, 1);
+  lcd.print("NTP Time...");
+
+  struct tm timeinfo;
+  if (!getLocalTime(&timeinfo, NTP_TIMEOUT)) {
+    Serial.println(F("NTP Sync failed. Restarting..."));
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("NTP Sync Failed");
+    lcd.setCursor(0, 1);
+    lcd.print("Restarting...");
+    delay(2000);
+    ESP.restart();
   }
 }
 
