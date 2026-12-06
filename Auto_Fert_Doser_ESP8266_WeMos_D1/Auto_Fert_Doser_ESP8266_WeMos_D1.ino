@@ -5,6 +5,7 @@
 #include <AceSorting.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
+#include <TZ.h>
 
 #define D6 12
 #define D7 13
