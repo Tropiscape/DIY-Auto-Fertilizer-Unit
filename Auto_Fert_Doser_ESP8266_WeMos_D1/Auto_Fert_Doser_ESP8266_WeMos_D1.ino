@@ -52,7 +52,7 @@ constexpr float PUMP_CALIBRATION = 1.04;  // Pump calibration factor (for 1 mL/s
 constexpr float PUMP_OVERSHOOT_ML = 0.1;  // Some pumps tend to overshoot dosage by 0.1 mL. This is a value to account for that. If you find that you are off by a different number, please change this!
 constexpr long DOSE_WINDOW = 300;         // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
 
-DoseTime doseSchedule[MAX_DOSES] = {
+const DoseTime userSchedule[] = {
   // Format: { Day, Hour (24hr Format), Minute }
   // Ex. {SATURDAY, 13, 0} = Saturday @ 1:00 pm or 13:00.
   // Min Hour = 0; Max Hour = 23 (Hour 24 == 0)
@@ -290,9 +290,6 @@ void initDoseSchedule() {
   }
 
   printSchedule();
-  // TODO: Remove. The stored index is never read, goes stale after every dose, and costs a flash write per boot.
-  //* initIndex() already recalculates the correct index from the clock on every boot.
-
   initIndex(doseSchedule, numDoses);
   Serial.println(F("================================================="));
   Serial.println(F("Next Dose:"));
@@ -302,19 +299,19 @@ void initDoseSchedule() {
 //----------------------------------------------------------------------------------------------
 // Dose/Schedule Operations
 
-bool isDateValid(DoseTime* doseTime) {
+bool isDateValid(const DoseTime& doseTime) {
   // Prevent any out of bounds weekDays
-  if ((doseTime->weekday < SUNDAY) || (doseTime->weekday > SATURDAY)) {
+  if ((doseTime.weekday < SUNDAY) || (doseTime.weekday > SATURDAY)) {
     return false;
   }
 
   // Prevent any out of bounds hours
-  if ((doseTime->hour < 0) || (doseTime->hour > 23)) {
+  if ((doseTime.hour < 0) || (doseTime.hour > 23)) {
     return false;
   }
 
   // Prevent any out of bounds minutes
-  if ((doseTime->minute < 0) || (doseTime->minute > 59)) {
+  if ((doseTime.minute < 0) || (doseTime.minute > 59)) {
     return false;
   }
 
@@ -351,7 +348,7 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
   // Remove invalid entries first
   int validCount = 0;  // Can never be zero!
   for (int i = 0; i < numberOfDoses; i++) {
-    DoseTime* doseDate = &schedule[i];
+    const DoseTime& doseDate = schedule[i];
 
     if (isDateValid(doseDate)) {
       schedule[validCount] = schedule[i];
@@ -360,7 +357,7 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
       Serial.print(F("Invalid dose entry dropped at index "));
       Serial.println(i);
       Serial.println(F("Entry: "));
-      printDose(*doseDate);
+      printDose(doseDate);
     }
   }
   numDoses = validCount;
@@ -657,7 +654,7 @@ bool loadSchedule() {
     entry.hour = dose["hour"] | -1;
     entry.minute = dose["minute"] | -1;
 
-    if (!isDateValid(&entry)) {
+    if (!isDateValid(entry)) {
       Serial.println("loadSchedule() - Dose is missing a key. Skipping dose.");
     } else {
       doseSchedule[count] = entry;
