@@ -321,7 +321,7 @@ bool isDateValid(DoseTime* doseTime) {
   return true;
 }
 
-tm* getLocalTime() {
+tm* getNowTime() {
   time_t now = time(nullptr);
   return localtime(&now);
 }
@@ -468,7 +468,7 @@ void initIndex(DoseTime* schedule, int size) {
   }
 
   DoseTime dose;
-  struct tm* timeinfo = getLocalTime();
+  struct tm* timeinfo = getNowTime();
 
   dose.weekday = timeinfo->tm_wday;
   dose.hour = timeinfo->tm_hour;
@@ -506,7 +506,7 @@ void handleScheduledDose() {
     return;
   }
 
-  long timeDiff = ((timeToSeconds(getLocalTime()) - doseTimeToSeconds(doseSchedule[currentDoseIndex])) + SECONDS_PER_WEEK) % SECONDS_PER_WEEK;
+  long timeDiff = ((timeToSeconds(getNowTime()) - doseTimeToSeconds(doseSchedule[currentDoseIndex])) + SECONDS_PER_WEEK) % SECONDS_PER_WEEK;
 
   if (timeDiff > DOSE_WINDOW) {
     doseFiredInWindow = false;  // Reset since we are outside the window now
@@ -679,7 +679,7 @@ bool loadSchedule() {
 
 // Get the current time in 24-hour format
 void get24Time(char* timeStr) {
-  struct tm* timeinfo = getLocalTime();
+  struct tm* timeinfo = getNowTime();
 
   int currentHour = timeinfo->tm_hour;
   int currentMin = timeinfo->tm_min;
@@ -690,7 +690,7 @@ void get24Time(char* timeStr) {
 
 // Gets the current time in 12-hour format
 void get12Time(char* timeStr) {
-  struct tm* timeinfo = getLocalTime();
+  struct tm* timeinfo = getNowTime();
 
   int currentHour = timeinfo->tm_hour;
   int currentMin = timeinfo->tm_min;
@@ -704,7 +704,7 @@ void get12Time(char* timeStr) {
 // Gets the current date (month and date) and returns it as a string.
 // This is only used for displaying the current date on the LCD and nothing more.
 String getDate() {
-  struct tm* timeinfo = getLocalTime();
+  struct tm* timeinfo = getNowTime();
 
   const char* dayName = (const char*)pgm_read_ptr(&(weekdayNames[timeinfo->tm_wday]));
   int currentDay = timeinfo->tm_mday;  // tm_mday for getting current day in the month, not in the week.
