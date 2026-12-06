@@ -98,10 +98,21 @@ constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
 
-static_assert(doseAmount > 0.0, "doseAmount must be greater than zero!");
+// Only the entries actually listed in userSchedule. Sorting the whole MAX_DOSES array would include zero-filled slots, which are valid {SUNDAY, 0, 0} doses.
+constexpr unsigned int USER_DOSES = sizeof(userSchedule) / sizeof(userSchedule[0]);
+static_assert(USER_DOSES <= MAX_DOSES, "userSchedule has more entries than MAX_DOSES!");
+static_assert(sizeof(defaultSchedule) / sizeof(defaultSchedule[0]) <= MAX_DOSES, "defaultSchedule has more entries than MAX_DOSES!");  // This should always pass!
+
+// Working copy of the schedule. Only the first numDoses entries are valid.
+DoseTime doseSchedule[MAX_DOSES];
+
 static_assert(PUMP_DURATION > 0.0, "PUMP_DURATION must be greater than zero!");
 static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zero!");
-static_assert(PUMP_OVERFLOW_VALUE > 0.0, "PUMP_OVERFLOW_VALUE must be greater than zero!");
+static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than zero!");
+static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
+static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
+
+volatile bool failsafeTripped = false;
 
 // Global variables
 // TODO(#12): Remove the commented-out globals below.
@@ -486,6 +497,11 @@ void initIndex(DoseTime* schedule, int size) {
 
 // Obtain and update next dose
 void updateNextDose() {
+
+  if (numDoses == 1) {
+    return;
+  }
+
   // Wrap around to the first scheduled dose if at the end of schedule list.
   if (isCurrentDoseLastEntry()) {
     currentDoseIndex = 0;
@@ -537,6 +553,21 @@ void printDose(DoseTime dose) {
   Serial.print(F("Minute: "));
   Serial.println(dose.minute);
   Serial.print(F("=================================================\n\n"));
+}
+
+// TODO: Doc-String
+void IRAM_ATTR pumpFailsafeISR() {
+  digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
+  failsafeTripped = true;
+  timer1_disable();
+}
+
+// TODO: Doc-String
+void armPumpFailsafe() {
+  failsafeTripped = false;
+  timer1_attachInterrupt(pumpFailsafeISR);
+  timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
+  timer1_write(FAILSAFE_TICKS);
 }
 
 //----------------------------------------------------------------------------------------------
@@ -645,8 +676,11 @@ bool loadSchedule() {
   numDoses = 0;  // Reset number in case schedule has been modified
 
   for (JsonObject dose : doc["doses"].as<JsonArray>()) {
-    // Update schedule by copying entries.
-    // There is no need to check if a dose is valid as validity checking is done on startup or when the schedule has been modified.
+    // Guarding against writing past the end of doseSchedule
+    if (count >= MAX_DOSES) {
+      Serial.println(F("loadSchedule() - Max amount of Doses Reached!"));
+      return false;
+    }
 
     DoseTime entry;
 
@@ -731,7 +765,10 @@ void handlePumpOperation() {
 
   unsigned long elapsed = millis() - pumpStartTime;
 
-  if (elapsed >= MAX_PUMP_DURATION) {
+  // TODO(#2): SAFETY - This failsafe runs in the same loop() pass as the normal stop, so anything that stalls loop() stalls both. Arm hardware Timer1 (built into the ESP8266 core) in runPump() so its interrupt forces PUMP_PIN idle at MAX_PUMP_DURATION, then check its volatile flag here instead of elapsed time.
+  if (failsafeTripped) {
+    stopPump("Failsafe stop!");
+  } else if (elapsed >= MAX_PUMP_DURATION) {
     Serial.println(F("Pump failsafe reached, stopping pump!"));
     stopPump("Failsafe stop.");
   } else if (elapsed >= PUMP_DURATION) {
@@ -759,6 +796,7 @@ void runPump(const char* reason) {
   pumpActivated = true;
   pumpStartTime = millis();
   digitalWrite(PUMP_PIN, PUMP_ACTIVE_STATUS);
+  armPumpFailsafe();
 }
 
 void stopPump(const char* reason) {
@@ -768,6 +806,7 @@ void stopPump(const char* reason) {
   }
 
   digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
+  timer1_disable();
   unsigned long pumpRuntime = millis() - pumpStartTime;
 
   lcd.clear();
