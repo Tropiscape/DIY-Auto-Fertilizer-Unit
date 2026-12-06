@@ -634,6 +634,25 @@ uint32_t createHash(DoseTime* schedule, unsigned int doseCount) {
   return crc32(schedule, doseCount * sizeof(schedule[0]));
 }
 
+bool isScheduleModified(JsonDocument doc) {
+  // TODO(#6): This is change detection, not an integrity check. A corrupted-but-parseable "doses" array with an intact "crc" still loads. To catch corruption, hash the doses actually read from the file and compare that to "crc".
+  // Checks for any schedule modifications
+  uint32_t savedHash = doc["crc"].as<uint32_t>();
+  if (currentScheduleHash != savedHash) {
+    Serial.println("loadSchedule() - compiled schedule has changed! Schedule needs to be rebuilt...");
+    return false;
+  }
+
+  return true;
+}
+
+void loadUserSchedule() {
+  memcpy(doseSchedule, userSchedule, sizeof(userSchedule));
+
+  // sortSchedule() will also update numDoses
+  sortSchedule(doseSchedule, USER_DOSES);
+}
+
 void loadDefaultSchedule() {
   memcpy(doseSchedule, defaultSchedule, sizeof(defaultSchedule));
 
@@ -667,10 +686,9 @@ bool loadSchedule() {
     return false;
   }
 
-  // Check for any schedule modifications
-  uint32_t savedHash = doc["crc"].as<uint32_t>();
-  if (currentScheduleHash != savedHash) {
-    Serial.println("loadSchedule() - compiled schedule has changed! Schedule needs to be rebuilt...");
+  if (isScheduleModified(doc)) {
+    // Rebuilding happens in initDoseSchedule() where this is called
+    Serial.println(F("/schedule.json: Schedule has been modified and needs to be rebuilt!"));
     return false;
   }
 
