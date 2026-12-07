@@ -60,10 +60,11 @@ constexpr char ntpServer3[] = "ntp.netnode.se";       // Backup server 3
 constexpr int timeFormat = 0;                         // 0 for 12-hour; 1 for 24-hour
 
 // Pump Calibration
-constexpr float doseAmount = 1.0;         // Duration of the dose in Milliliters (ml).
-constexpr float PUMP_CALIBRATION = 1.04;  // Pump calibration factor (for 1 mL/sec). Modify this when testing for accuracy against a certain length of time. The formula is (<x mL> / <total time tested in seconds>).
-constexpr float PUMP_OVERSHOOT_ML = 0.1;  // Some pumps tend to overshoot dosage by 0.1 mL. This is a value to account for that. If you find that you are off by a different number, please change this!
-constexpr long DOSE_WINDOW = 300;         // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
+constexpr float doseAmount = 1.0;           // Duration of the dose in Milliliters (ml).
+constexpr float PUMP_CALIBRATION = 1.04;    // Pump calibration factor (for 1 mL/sec). Modify this when testing for accuracy against a certain length of time. The formula is (<x mL> / <total time tested in seconds>).
+constexpr float PUMP_OVERSHOOT_ML = 0.1;    // Some pumps tend to overshoot dosage by 0.1 mL. This is a value to account for that. If you find that you are off by a different number, please change this!
+constexpr float FAILSAFE_MARGIN_ML = 0.05;  // Upper limit of extra volume the failsafe allows past a normal dose before forcing the pump off
+constexpr long DOSE_WINDOW = 300;           // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
 
 const DoseTime userSchedule[] = {
   // Format: { Day, Hour (24hr Format), Minute }
@@ -92,9 +93,10 @@ constexpr uint8_t PUMP_IDLE_STATUS = (PUMP_ACTIVE_STATUS == HIGH) ? LOW : HIGH;
 constexpr uint8_t LCD_TOP_ROW = 0;
 constexpr uint8_t LCD_BOTTOM_ROW = 1;
 constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
+constexpr unsigned long FAILSAFE_MARGIN_MS = (FAILSAFE_MARGIN_ML / PUMP_CALIBRATION) * 1000.0 + 0.5;  // Failsafe stop time. Dose time + FAILSAFE_MARGIN_ML worth of pumping
 
 // Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
-constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION * 1.01;
+constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
 constexpr unsigned long SECONDS_PER_MINUTE = 60;
 constexpr unsigned long SECONDS_PER_HOUR = 3600;
 constexpr unsigned long SECONDS_PER_DAY = 86400;
@@ -128,6 +130,7 @@ static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer
 static_assert(timeFormat == 0 || timeFormat == 1, "timeFormat must be 0 (12-hour) or 1 (24-hour)!");
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
+static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
 
 volatile bool failsafeTripped = false;
 
@@ -588,14 +591,15 @@ void printDose(DoseTime dose) {
   Serial.print(F("=================================================\n\n"));
 }
 
-// TODO: Doc-String
+// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
 void IRAM_ATTR pumpFailsafeISR() {
   digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
   failsafeTripped = true;
   timer1_disable();
 }
 
-// TODO: Doc-String
+// Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
+// Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this
 void armPumpFailsafe() {
   failsafeTripped = false;
   timer1_attachInterrupt(pumpFailsafeISR);
@@ -812,15 +816,20 @@ void handlePumpOperation() {
   }
 
   unsigned long elapsed = millis() - pumpStartTime;
-
-  // TODO(#2): SAFETY - This failsafe runs in the same loop() pass as the normal stop, so anything that stalls loop() stalls both. Arm hardware Timer1 (built into the ESP8266 core) in runPump() so its interrupt forces PUMP_PIN idle at MAX_PUMP_DURATION, then check its volatile flag here instead of elapsed time.
   if (failsafeTripped) {
+    Serial.println(F("Timer1 failsafe tripped! Pump was forced off!"));
     stopPump("Failsafe stop!");
   } else if (elapsed >= MAX_PUMP_DURATION) {
     Serial.println(F("Pump failsafe reached, stopping pump!"));
-    stopPump("Failsafe stop.");
+    stopPump("Failsafe loop");
   } else if (elapsed >= PUMP_DURATION) {
     Serial.println(F("Pump duration reached, stopping pump!"));
+
+    // How far past the PUMP_DURATION the normal stop ran (caused via loop() timing)
+    // Use the worst value seen to estimate FAILSAFE_MARGIN_ML, if needed
+    Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
+    Serial.print(elapsed - PUMP_DURATION);
+    Serial.println(F(" ms"));
     stopPump("Dose Complete");
   }
 }
@@ -838,8 +847,10 @@ void runPump(const char* reason) {
 
   pumpActivated = true;
   pumpStartTime = millis();
-  digitalWrite(PUMP_PIN, PUMP_ACTIVE_STATUS);
+
+  // Make sure that the pump is never on without guarding it
   armPumpFailsafe();
+  digitalWrite(PUMP_PIN, PUMP_ACTIVE_STATUS);
 }
 
 void stopPump(const char* reason) {
@@ -853,13 +864,20 @@ void stopPump(const char* reason) {
   unsigned long pumpRuntime = millis() - pumpStartTime;
 
   // Default reason message if nothing is passed for the reason parameter
-  printLcdLine(LCD_TOP_ROW, reason == nullptr ? "Pump Stopped" : reason);
+  if (reason == nullptr) {
+    printLcdLine(LCD_TOP_ROW, "Pump Stopped");
+    Serial.println(F("Pump Stopped!"));
+  } else {
+    printLcdLine(LCD_TOP_ROW, reason);
+    Serial.println(reason);
+  }
 
   char bottomLcdText[LCD_BUFFER_SIZE];
   float runtimeDuration = pumpRuntime / 1000.0;
   snprintf(bottomLcdText, sizeof(bottomLcdText), "Duration: %0.2fs", runtimeDuration);
-  printLcdLine(LCD_BOTTOM_ROW, bottomLcdText);
 
+  printLcdLine(LCD_BOTTOM_ROW, bottomLcdText);
+  Serial.println(bottomLcdText);
   pumpActivated = false;
 
   // Use delay() to also block button presses
