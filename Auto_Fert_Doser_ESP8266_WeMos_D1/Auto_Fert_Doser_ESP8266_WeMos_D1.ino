@@ -12,8 +12,14 @@
 
 using ace_sorting::shellSortKnuth;
 
-// Initialize LCD
-LiquidCrystal_I2C lcd(0x27, 16, 2);  // Adjust I2C address to match yours
+// TODO: Remove "magic numbers"
+
+// Initialize LCD. Adjust I2C address to match yours
+constexpr uint8_t LCD_ADDRESS = 0x27;
+constexpr uint8_t LCD_COLUMNS = 16;
+constexpr uint8_t LCD_ROWS = 2;
+constexpr uint8_t LCD_BUFFER_SIZE = LCD_COLUMNS + 1;  // Full text row + '\0' character
+LiquidCrystal_I2C lcd(LCD_ADDRESS, LCD_COLUMNS, LCD_ROWS);
 
 const char* const months[12] PROGMEM = { "Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec" };
 const char* const weekdayNames[7] PROGMEM = { "Sun", "Mon", "Tues", "Wed", "Thurs", "Fri", "Sat" };
@@ -46,7 +52,8 @@ constexpr char password[] = "<PASSWORD HERE>";
 // TODO(#11): Replace the raw POSIX string, whose sign is inverted ("<+06>+6" is actually UTC-6). Two built-in options:
 
 //~   1) Named zone from the core's <TZ.h>, which handles DST: #define TIMEZONE TZ_America_Chicago, then configTzTime(TIMEZONE, ntpServer). Must be a #define, because TZ_* values are PSTR(), which only works inside functions.
-constexpr char timezone[] = "<+06>+6";              // ex. GMT -6
+
+constexpr char timezone[] = "<+06>+6";                // ex. GMT -6
 constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
 constexpr char ntpServer2[] = "pool.ntp.org";         // Backup server 2
 constexpr char ntpServer3[] = "ntp.netnode.se";       // Backup server 3
@@ -82,6 +89,8 @@ constexpr unsigned long DISPLAY_UPDATE_INTERVAL = 1000;  // Interval for updatin
 constexpr unsigned int WIFI_POWER = 15;                  // Low-Power WiFi mode
 constexpr uint8_t PUMP_ACTIVE_STATUS = HIGH;             // Relay/driver that turns the pump on
 constexpr uint8_t PUMP_IDLE_STATUS = (PUMP_ACTIVE_STATUS == HIGH) ? LOW : HIGH;
+constexpr uint8_t LCD_TOP_ROW = 0;
+constexpr uint8_t LCD_BOTTOM_ROW = 1;
 constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
 
 // Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
@@ -282,6 +291,7 @@ void initTime() {
   if (!getLocalTime(&timeinfo, NTP_TIMEOUT)) {
     Serial.println(F("NTP Sync failed. Restarting..."));
     lcd.clear();
+
     lcd.setCursor(0, 0);
     lcd.print("NTP Sync Failed");
     lcd.setCursor(0, 1);
@@ -293,10 +303,12 @@ void initTime() {
 
 void initDoseSchedule() {
   Serial.println(F("Loading schedule..."));
-  lcd.setCursor(0, 0);
-  lcd.print("Loading");
-  lcd.setCursor(0, 1);
-  lcd.print("Schedule...");
+
+  // Since this is only happening on startup, clearing here won't cause any constant LCD text flashes
+  lcd.clear();
+
+  printLcdLine(LCD_TOP_ROW, "Loading");
+  printLcdLine(LCD_BOTTOM_ROW, "Schedule...");
 
   loadUserSchedule();
   currentScheduleHash = createHash(doseSchedule, numDoses);
@@ -750,18 +762,18 @@ bool loadSchedule() {
 // Time Operations
 
 // Get the current time in 24-hour format
-void get24Time(char* timeStr) {
+void get24Time(char* timeStr, size_t size) {
   struct tm* timeinfo = getNowTime();
 
   int currentHour = timeinfo->tm_hour;
   int currentMin = timeinfo->tm_min;
   int currentSec = timeinfo->tm_sec;
 
-  snprintf(timeStr, 20, PSTR("%02d:%02d:%02d"), currentHour, currentMin, currentSec);
+  snprintf(timeStr, size, PSTR("%02d:%02d:%02d"), currentHour, currentMin, currentSec);
 }
 
 // Gets the current time in 12-hour format
-void get12Time(char* timeStr) {
+void get12Time(char* timeStr, size_t size) {
   struct tm* timeinfo = getNowTime();
 
   int currentHour = timeinfo->tm_hour;
@@ -770,12 +782,12 @@ void get12Time(char* timeStr) {
   int displayHour = (currentHour % 12) != 0 ? (currentHour % 12) : 12;
 
   const char* ampm = currentHour < 12 ? "AM" : "PM";
-  snprintf(timeStr, 20, PSTR("%02d:%02d:%02d %s"), displayHour, currentMin, currentSec, ampm);
+  snprintf(timeStr, size, PSTR("%02d:%02d:%02d %s"), displayHour, currentMin, currentSec, ampm);
 }
 
-// Gets the current date (month and date) and returns it as a string.
+// Gets the current date (month and date) and stores it into a string.
 // This is only used for displaying the current date on the LCD and nothing more.
-String getDate() {
+void getDate(char* dateStr, size_t size) {
   struct tm* timeinfo = getNowTime();
 
   const char* dayName = (const char*)pgm_read_ptr(&(weekdayNames[timeinfo->tm_wday]));
@@ -789,10 +801,7 @@ String getDate() {
     monthName = "Invalid month name";
   }
 
-  char dateString[30];
-  snprintf(dateString, sizeof(dateString), PSTR("%s, %s. %02d"),
-           dayName, monthName, currentDay);
-  return String(dateString);
+  snprintf(dateStr, size, PSTR("%s, %s. %02d"), dayName, monthName, currentDay);
 }
 
 //----------------------------------------------------------------------------------------------
@@ -824,14 +833,9 @@ void runPump(const char* reason) {
   }
 
   Serial.println(F("Pump running!"));
-  lcd.clear();
-  lcd.setCursor(0, 0);
+
   // Default reason message if nothing is passed for the reason parameter
-  if (reason == nullptr) {
-    lcd.print("Pumping!");
-  } else {
-    lcd.print(reason);
-  }
+  printLcdLine(LCD_BOTTOM_ROW, reason == nullptr ? "Pumping" : reason);
 
   pumpActivated = true;
   pumpStartTime = millis();
@@ -849,21 +853,13 @@ void stopPump(const char* reason) {
   timer1_disable();
   unsigned long pumpRuntime = millis() - pumpStartTime;
 
-  lcd.clear();
-  lcd.setCursor(0, 0);
-
   // Default reason message if nothing is passed for the reason parameter
-  if (reason == nullptr) {
-    lcd.print("Pump Stopped");
-  } else {
-    lcd.print(reason);
-  }
+  printLcdLine(LCD_TOP_ROW, reason == nullptr ? "Pump Stopped" : reason);
 
-  lcd.setCursor(0, 1);
-  lcd.print("Duration: ");
+  char bottomLcdText[LCD_BUFFER_SIZE];
   float runtimeDuration = pumpRuntime / 1000.0;
-  lcd.print(runtimeDuration);
-  lcd.print("sec");
+  snprintf(bottomLcdText, sizeof(bottomLcdText), "Duration: %0.2fs", runtimeDuration);
+  printLcdLine(LCD_BOTTOM_ROW, bottomLcdText);
 
   pumpActivated = false;
 
@@ -903,24 +899,55 @@ void handleButtonPress() {
 // Display Operations
 
 void updateDisplay() {
+  // 16 Columns + '\0'
+  char dateStr[LCD_BUFFER_SIZE];
+  char timeStr[LCD_BUFFER_SIZE];
+
   lcd.clear();
-  String date = getDate();
-  char timeStr[50];
+  getDate(dateStr, sizeof(dateStr));
+
 
   if (timeFormat == 0) {
-    get12Time(timeStr);
-  } else if (timeFormat == 1) {
-    get24Time(timeStr);
+    get12Time(timeStr, sizeof(timeStr));
+  } else {
+    get24Time(timeStr, sizeof(timeStr));
   }
 
-  Serial.println(date);
+  printLcdLine(LCD_TOP_ROW, dateStr);
+  printLcdLine(LCD_BOTTOM_ROW, timeStr);
+
+  Serial.println(dateStr);
   Serial.println(timeStr);
   Serial.println(F(""));
+}
 
-  lcd.setCursor(0, 0);
-  lcd.print(date);
-  lcd.setCursor(0, 1);
-  lcd.print(timeStr);
+
+void handleDisplayUpdate() {
+  static time_t lastShownTime = 0;
+  time_t now = time(nullptr);
+
+  if (now != lastShownTime && !pumpActivated) {
+    updateDisplay();
+    lastShownTime = now;
+  }
+}
+
+void printLcdLine(uint8_t row, const char* text) {
+  if (row > 1) {
+    Serial.println(F("printLcdLine() - Row parameter must be 0 (Top Row) or 1 (Bottom Row)!"));
+
+    return;
+  }
+
+  if (text == nullptr) {
+    Serial.println(F("printLcdLine() - Text is null. Using empty string..."));
+    text = "";
+  }
+
+  char line[LCD_BUFFER_SIZE];                   // 16 column + '\0'
+  snprintf(line, sizeof(line), "%-16s", text);  // Pad any unused blocks with spaces to prevent leftover characters
+  lcd.setCursor(0, row);
+  lcd.print(line);
 }
 
 //----------------------------------------------------------------------------------------------
@@ -929,10 +956,5 @@ void loop() {
   handleButtonPress();
   handleScheduledDose();
   handlePumpOperation();
-
-  // Display update
-  if ((millis() - lastDisplayUpdate) >= DISPLAY_UPDATE_INTERVAL && !pumpActivated) {
-    updateDisplay();
-    lastDisplayUpdate = millis();
-  }
+  handleDisplayUpdate();
 }
