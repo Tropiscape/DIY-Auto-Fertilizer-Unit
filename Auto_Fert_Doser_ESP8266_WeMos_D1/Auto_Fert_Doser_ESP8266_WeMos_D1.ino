@@ -109,6 +109,12 @@ constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV25
 
 constexpr char scheduleFile[] = "/schedule.json";
 constexpr char tempFile[] = "/schedule.tmp";
+constexpr char crcKey[] = "crc";
+constexpr char dosesKey[] = "doses";
+constexpr char weekdayKey[] = "weekday";
+constexpr char hourKey[] = "hour";
+constexpr char minuteKey[] = "minute";
+
 // constexpr char currentIndexFile[] = "/currentDoseIndex.json";
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
@@ -629,14 +635,14 @@ bool saveSchedule() {
   }
 
   JsonDocument doc;
-  JsonArray jArray = doc["doses"].to<JsonArray>();
+  JsonArray jArray = doc[dosesKey].to<JsonArray>();
 
   for (int i = 0; i < numDoses; i++) {
     JsonObject dose = jArray.add<JsonObject>();
 
-    dose["weekday"] = doseSchedule[i].weekday;
-    dose["hour"] = doseSchedule[i].hour;
-    dose["minute"] = doseSchedule[i].minute;
+    dose[weekdayKey] = doseSchedule[i].weekday;
+    dose[hourKey] = doseSchedule[i].hour;
+    dose[minuteKey] = doseSchedule[i].minute;
   }
 
   File temp = LittleFS.open(tempFile, "w");
@@ -645,7 +651,7 @@ bool saveSchedule() {
   }
 
   currentScheduleHash = createHash(doseSchedule, numDoses);
-  doc["crc"] = currentScheduleHash;
+  doc[crcKey] = currentScheduleHash;
 
   size_t bytesWritten = serializeJson(doc, temp);
   temp.close();
@@ -672,7 +678,7 @@ uint32_t createHash(DoseTime* schedule, unsigned int doseCount) {
 bool isScheduleModified(JsonDocument doc) {
   // TODO(#6): This is change detection, not an integrity check. A corrupted-but-parseable "doses" array with an intact "crc" still loads. To catch corruption, hash the doses actually read from the file and compare that to "crc".
   // Checks for any schedule modifications
-  uint32_t savedHash = doc["crc"].as<uint32_t>();
+  uint32_t savedHash = doc[crcKey].as<uint32_t>();
   if (currentScheduleHash != savedHash) {
     Serial.println(F("loadSchedule() - compiled schedule has changed! Schedule needs to be rebuilt..."));
     return false;
@@ -715,7 +721,7 @@ bool loadSchedule() {
     return false;
   }
 
-  JsonArray schedule = doc["doses"].as<JsonArray>();
+  JsonArray schedule = doc[dosesKey].as<JsonArray>();
   if (!schedule) {
     Serial.println(F("/schedule.json: 'doses' is missing or not an array. Assigning defaults"));
     return false;
@@ -730,7 +736,7 @@ bool loadSchedule() {
   unsigned int count = 0;
   numDoses = 0;  // Reset number in case schedule has been modified
 
-  for (JsonObject dose : doc["doses"].as<JsonArray>()) {
+  for (JsonObject dose : doc[dosesKey].as<JsonArray>()) {
     // Guarding against writing past the end of doseSchedule
     if (count >= MAX_DOSES) {
       Serial.println(F("loadSchedule() - Max amount of Doses Reached!"));
@@ -740,9 +746,9 @@ bool loadSchedule() {
     DoseTime entry;
 
     // Using 'dose[] | -1' to catch any missing JsonArray keys
-    entry.weekday = dose["weekday"] | -1;
-    entry.hour = dose["hour"] | -1;
-    entry.minute = dose["minute"] | -1;
+    entry.weekday = dose[weekdayKey] | -1;
+    entry.hour = dose[hourKey] | -1;
+    entry.minute = dose[minuteKey] | -1;
 
     if (!isDateValid(entry)) {
       Serial.println(F("loadSchedule() - Dose is missing a key. Skipping dose."));
