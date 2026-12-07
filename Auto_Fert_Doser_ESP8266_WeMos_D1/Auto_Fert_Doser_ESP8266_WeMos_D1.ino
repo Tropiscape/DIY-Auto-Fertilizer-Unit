@@ -7,9 +7,6 @@
 // #include <ArduinoJson.h>
 #include <TZ.h>
 
-#define D6 12
-#define D7 13
-
 // TODO: Remove "magic numbers"
 
 // Initialize LCD. Adjust I2C address to match yours
