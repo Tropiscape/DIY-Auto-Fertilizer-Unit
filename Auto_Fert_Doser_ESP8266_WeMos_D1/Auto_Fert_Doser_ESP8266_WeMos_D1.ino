@@ -48,9 +48,9 @@ constexpr char password[] = "<PASSWORD HERE>";
 //~   1) Named zone from the core's <TZ.h>, which handles DST: #define TIMEZONE TZ_America_Chicago, then configTzTime(TIMEZONE, ntpServer). Must be a #define, because TZ_* values are PSTR(), which only works inside functions.
 constexpr char timezone[] = "<+06>+6";              // ex. GMT -6
 constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
-constexpr char ntpServer2[] = "pool.ntp.org";       // Backup server 2
-constexpr char ntpServer3[] = "ntp.netnode.se";   // Backup server 3
-constexpr int timeFormat = 0;                  // 0 for 12-hour; 1 for 24-hour
+constexpr char ntpServer2[] = "pool.ntp.org";         // Backup server 2
+constexpr char ntpServer3[] = "ntp.netnode.se";       // Backup server 3
+constexpr int timeFormat = 0;                         // 0 for 12-hour; 1 for 24-hour
 
 // Pump Calibration
 constexpr float doseAmount = 1.0;         // Duration of the dose in Milliliters (ml).
@@ -373,7 +373,7 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
   // Any duplicate entries are at the back and can easily be indexed out.
 
   if (numberOfDoses <= 0) {
-    Serial.println("sortSchedule() - numberOfDoses parameter needs to be greater than 0!");
+    Serial.println(F("sortSchedule() - numberOfDoses parameter needs to be greater than 0!"));
     return;
   }
 
@@ -402,7 +402,7 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
   shellSortKnuth(schedule, numDoses, compareDoseTime);
 
   if (numDoses <= 0) {
-    Serial.print("numDoses is <= 0!");
+    Serial.println(F("numDoses is <= 0!"));
     return;
   }
 
@@ -659,7 +659,7 @@ bool isScheduleModified(JsonDocument doc) {
   // Checks for any schedule modifications
   uint32_t savedHash = doc["crc"].as<uint32_t>();
   if (currentScheduleHash != savedHash) {
-    Serial.println("loadSchedule() - compiled schedule has changed! Schedule needs to be rebuilt...");
+    Serial.println(F("loadSchedule() - compiled schedule has changed! Schedule needs to be rebuilt..."));
     return false;
   }
 
@@ -730,7 +730,7 @@ bool loadSchedule() {
     entry.minute = dose["minute"] | -1;
 
     if (!isDateValid(entry)) {
-      Serial.println("loadSchedule() - Dose is missing a key. Skipping dose.");
+      Serial.println(F("loadSchedule() - Dose is missing a key. Skipping dose."));
     } else {
       doseSchedule[count] = entry;
       count++;
