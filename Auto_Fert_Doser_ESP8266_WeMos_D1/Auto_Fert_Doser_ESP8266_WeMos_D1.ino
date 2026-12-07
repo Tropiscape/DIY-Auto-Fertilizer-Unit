@@ -2,15 +2,13 @@
 #include <ESP8266WiFi.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
-#include <AceSorting.h>
+#include <algorithm>
 // #include <LittleFS.h>
 // #include <ArduinoJson.h>
 #include <TZ.h>
 
 #define D6 12
 #define D7 13
-
-using ace_sorting::shellSortKnuth;
 
 // TODO: Remove "magic numbers"
 
@@ -393,18 +391,9 @@ long doseTimeToSeconds(DoseTime doseTime) {
          + doseTime.minute * SECONDS_PER_MINUTE;
 }
 
-void sortSchedule(DoseTime* schedule, int numberOfDoses) {
-  // This function also removes duplicates.
-  // The main method is moving unique entries to the front of the array
-  // Any duplicate entries are at the back and can easily be indexed out.
-
-  if (numberOfDoses <= 0) {
-    Serial.println(F("sortSchedule() - numberOfDoses parameter needs to be greater than 0!"));
-    return;
-  }
-
-  // Remove invalid entries first
-  int validCount = 0;  // Can never be zero!
+// Moves valid doses to the front of the array, anything past the returned count is leftover. Returns the number of valid doses (0 if none are valid).
+int removeInvalidDoses(DoseTime* schedule, int numberOfDoses) {
+  int validCount = 0;
   for (int i = 0; i < numberOfDoses; i++) {
     const DoseTime& doseDate = schedule[i];
 
@@ -418,38 +407,43 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
       printDose(doseDate);
     }
   }
-  numDoses = validCount;
 
-  // For handling single-dose schedules.
-  if (numDoses == 1) {
-    return;
-  }
-
-  shellSortKnuth(schedule, numDoses, compareDoseTime);
-
-  if (numDoses <= 0) {
-    Serial.println(F("numDoses is <= 0!"));
-    return;
-  }
-
-  removeDuplicates(schedule);
+  return validCount;
 }
 
-// Removes any duplicate doses
-void removeDuplicates(DoseTime* schedule) {
-  int uniqueDose = 0;
-  for (int i = 1; i < numDoses; i++) {
-    // If the current element is not a duplicate of the previous element
-    // Move unique dose to the front of the schedule.
-    if (compareDoseTime(schedule[uniqueDose], schedule[i]) || compareDoseTime(schedule[i], schedule[uniqueDose])) {
-      uniqueDose++;
-      schedule[uniqueDose] = schedule[i];
-    }
+// Sorts doses by weekday, then hour, then minute.
+void sortSchedule(DoseTime* schedule, int numberOfDoses) {
+  if (numberOfDoses <= 1) {
+    return;  // Nothing to sort
   }
 
-  // Modify the total number of doses to exclude duplicates.
-  // '+1' is for counting the first dose as it will always be unique.
-  numDoses = uniqueDose + 1;
+  // 'schedule + numberOfDoses' points one past the last dose
+  std::sort(schedule, schedule + numberOfDoses, compareDoseTime);
+}
+
+// Schedule must be sorted first so duplicates are next to each other. Moves unique doses to the front of the array, anything past the returned count is leftover. Returns the number of unique doses.
+int removeDuplicates(DoseTime* schedule, int numberOfDoses) {
+  if (numberOfDoses <= 1) {
+    return numberOfDoses;  // Nothing to compare
+  }
+
+  // std::unique() keeps the first of each group and returns a pointer one past the last unique dose
+  DoseTime* uniqueEnd = std::unique(schedule, schedule + numberOfDoses, isSameDoseTime);
+  int uniqueCount = uniqueEnd - schedule;
+
+  if (uniqueCount < numberOfDoses) {
+    Serial.print(F("Duplicate doses dropped: "));
+    Serial.println(numberOfDoses - uniqueCount);
+  }
+
+  return uniqueCount;
+}
+
+// To be used in std::unique() to assist in finding unique DoseTime entries
+bool isSameDoseTime(const DoseTime& date1, const DoseTime& date2) {
+  return date1.weekday == date2.weekday
+         && date1.hour == date2.hour
+         && date1.minute == date2.minute;
 }
 
 bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
@@ -695,8 +689,9 @@ void armPumpFailsafe() {
 void loadUserSchedule() {
   memcpy(doseSchedule, userSchedule, sizeof(userSchedule));
 
-  // sortSchedule() will also update numDoses
-  sortSchedule(doseSchedule, USER_DOSES);
+  int validDoses = removeInvalidDoses(doseSchedule, USER_DOSES);
+  sortSchedule(doseSchedule, validDoses);
+  numDoses = removeDuplicates(doseSchedule, validDoses);
 }
 
 void loadDefaultSchedule() {
