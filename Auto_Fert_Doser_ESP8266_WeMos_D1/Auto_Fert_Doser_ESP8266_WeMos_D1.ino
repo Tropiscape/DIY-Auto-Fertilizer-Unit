@@ -126,6 +126,8 @@ static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than 
 static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
 static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
 static_assert(timeFormat == 0 || timeFormat == 1, "timeFormat must be 0 (12-hour) or 1 (24-hour)!");
+static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
+static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 
 volatile bool failsafeTripped = false;
 
