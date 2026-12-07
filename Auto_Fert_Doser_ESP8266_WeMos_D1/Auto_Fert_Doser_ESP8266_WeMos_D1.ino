@@ -16,7 +16,7 @@ using ace_sorting::shellSortKnuth;
 
 // Initialize LCD. Adjust I2C address to match yours
 constexpr uint8_t LCD_ADDRESS = 0x27;
-constexpr uint8_t LCD_COLUMNS = 16;
+constexpr uint8_t LCD_COLUMNS = 16;  // Number of characters that can fit in a row
 constexpr uint8_t LCD_ROWS = 2;
 constexpr uint8_t LCD_BUFFER_SIZE = LCD_COLUMNS + 1;  // Full text row + '\0' character
 LiquidCrystal_I2C lcd(LCD_ADDRESS, LCD_COLUMNS, LCD_ROWS);
@@ -899,7 +899,6 @@ void handleButtonPress() {
 // Display Operations
 
 void updateDisplay() {
-  // 16 Columns + '\0'
   char dateStr[LCD_BUFFER_SIZE];
   char timeStr[LCD_BUFFER_SIZE];
 
@@ -933,7 +932,7 @@ void handleDisplayUpdate() {
 }
 
 void printLcdLine(uint8_t row, const char* text) {
-  if (row > 1) {
+  if (row >= LCD_ROWS) {
     Serial.println(F("printLcdLine() - Row parameter must be 0 (Top Row) or 1 (Bottom Row)!"));
 
     return;
@@ -944,8 +943,8 @@ void printLcdLine(uint8_t row, const char* text) {
     text = "";
   }
 
-  char line[LCD_BUFFER_SIZE];                   // 16 column + '\0'
-  snprintf(line, sizeof(line), "%-16s", text);  // Pad any unused blocks with spaces to prevent leftover characters
+  char line[LCD_BUFFER_SIZE];
+  snprintf(line, sizeof(line), "%-s", text);  // Pad any unused blocks with spaces to prevent leftover characters
   lcd.setCursor(0, row);
   lcd.print(line);
 }
