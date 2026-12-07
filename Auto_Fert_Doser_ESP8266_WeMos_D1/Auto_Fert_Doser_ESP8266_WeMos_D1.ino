@@ -3,8 +3,6 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <AceSorting.h>
-#include <LittleFS.h>
-#include <ArduinoJson.h>
 // #include <LittleFS.h>
 // #include <ArduinoJson.h>
 #include <TZ.h>
