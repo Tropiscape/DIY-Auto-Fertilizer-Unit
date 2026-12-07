@@ -318,10 +318,7 @@ void initDoseSchedule() {
   if (numDoses == 0) {
     loadDefaultSchedule();
     Serial.println(F("Loaded default schedule"));
-    return;
-  }
-
-  if (loadSchedule()) {
+  } else if (loadSchedule()) {
     // Schedule should essentially already be sorted, but still sort just in case.
     sortSchedule(doseSchedule, numDoses);
     Serial.println(F("Loaded schedule from flash!"));
