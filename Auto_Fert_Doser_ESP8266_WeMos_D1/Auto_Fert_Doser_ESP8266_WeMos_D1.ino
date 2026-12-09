@@ -3,11 +3,9 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <algorithm>
-// #include <LittleFS.h>
-// #include <ArduinoJson.h>
 #include <TZ.h>
 
-// TODO: Remove "magic numbers"
+constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 
 // Initialize LCD. Adjust I2C address to match yours
 constexpr uint8_t LCD_ADDRESS = 0x27;
@@ -46,7 +44,6 @@ constexpr char password[] = "<PASSWORD HERE>";
 // https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
 // TODO(#11): Replace the raw POSIX string, whose sign is inverted ("<+06>+6" is actually UTC-6). Two built-in options:
 
-//~   1) Named zone from the core's <TZ.h>, which handles DST: #define TIMEZONE TZ_America_Chicago, then configTzTime(TIMEZONE, ntpServer). Must be a #define, because TZ_* values are PSTR(), which only works inside functions.
 
 constexpr char timezone[] = "<+06>+6";                // ex. GMT -6
 constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
@@ -101,16 +98,6 @@ constexpr unsigned long NTP_TIMEOUT = 45000;                        // 45 second
 constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
 constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
 constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
-
-// constexpr char scheduleFile[] = "/schedule.json";
-// constexpr char tempFile[] = "/schedule.tmp";
-// constexpr char crcKey[] = "crc";
-// constexpr char dosesKey[] = "doses";
-// constexpr char weekdayKey[] = "weekday";
-// constexpr char hourKey[] = "hour";
-// constexpr char minuteKey[] = "minute";
-
-// constexpr char currentIndexFile[] = "/currentDoseIndex.json";
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
@@ -136,15 +123,10 @@ static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal
 volatile bool failsafeTripped = false;
 
 // Global variables
-// TODO(#12): Remove the commented-out globals below.
-// unsigned long lastDebounceTime = 0;
 unsigned long lastDisplayUpdate = 0;
-// unsigned long lastNTPUpdate = 0;
 unsigned long pumpStartTime = 0;
 int numDoses = 0;
 int currentDoseIndex = 0;
-// uint32_t currentScheduleHash = 0;
-// int lastButtonState = HIGH;
 int buttonState = HIGH;
 bool pumpActivated = false;
 bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
@@ -153,15 +135,10 @@ bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
 
 void setup() {
   initPumpPins();
-  Serial.begin(115200);  // For Serial Monitor
+  Serial.begin(SERIAL_BAUD_RATE);  // For Serial Monitor
   printPumpPinsConfig();
 
   initLCD();
-
-  // if (!initFS()) {
-  // ESP.restart();
-  // }
-
   initWiFi();
   initTime();
   initDoseSchedule();
@@ -173,24 +150,10 @@ void initLCD() {
 
   Serial.println(F("Starting setup..."));
   lcd.clear();
-  lcd.setCursor(0, 0);
-  lcd.print("Starting");
-  lcd.setCursor(0, 1);
-  lcd.print("Setup...");
-}
 
-// bool initFS() {
-// if (!LittleFS.begin()) {
-// Serial.println(F("Failed to mount LittleFS"));
-// lcd.clear();
-// lcd.setCursor(0, 0);
-// lcd.print("Storage Error!");
-// delay(5000);
-// return false;
-// }
-//
-// return true;
-// }
+  printLcdLine(LCD_TOP_ROW, "starting");
+  printLcdLine(LCD_BOTTOM_ROW, "Setup...");
+}
 
 void connectToWiFi() {
   Serial.println(F("Connecting to "));
@@ -312,35 +275,14 @@ void initDoseSchedule() {
 
   // Since this is only happening on startup, clearing here won't cause any constant LCD text flashes
   lcd.clear();
-
   printLcdLine(LCD_TOP_ROW, "Loading");
   printLcdLine(LCD_BOTTOM_ROW, "Schedule...");
-
   loadUserSchedule();
-  // currentScheduleHash = createHash(doseSchedule, numDoses);
 
   if (numDoses == 0) {
     loadDefaultSchedule();
     Serial.println(F("No valid doses found in userSchedule. Loaded default schedule"));
   }
-
-  // if (numDoses == 0) {
-  // loadDefaultSchedule();
-  // Serial.println(F("No valid doses found in userSchedule. Loaded default schedule"));
-  // } else if (loadSchedule()) {
-  // // Schedule should essentially already be sorted, but still sort just in case.
-  // sortSchedule(doseSchedule, numDoses);
-  // Serial.println(F("Loaded schedule from flash!"));
-  // }
-  // else {
-  // // Corrupted file, no file, or schedule has been changed.
-  // loadUserSchedule();
-  // if (saveSchedule()) {
-  // Serial.println(F("Created new schedule and stored in flash"));
-  // } else {
-  // Serial.println(F("Created new schedule, but saving failed!"));
-  // }
-  // }
 
   printSchedule();
   initIndex(doseSchedule, numDoses);
@@ -610,79 +552,6 @@ void armPumpFailsafe() {
   timer1_write(FAILSAFE_TICKS);
 }
 
-//----------------------------------------------------------------------------------------------
-// LittleFS/Storage Operations
-
-// bool validateFile(const File& f) {
-// if (!f) {
-// Serial.println(F("Error opening LittleFS schedule file!"));
-// return false;
-// }
-//
-// return true;
-// }
-//
-// bool saveSchedule() {
-// // Saves the entire schedule rather than a single entry.
-// // Returns true if save successful, otherwise false (obviously).
-//
-// if (numDoses <= 0) {
-// Serial.println(F("saveSchedule() - Number of doses cannot be less than or equal to zero!"));
-// return false;
-// }
-//
-// JsonDocument doc;
-// JsonArray jArray = doc[dosesKey].to<JsonArray>();
-//
-// for (int i = 0; i < numDoses; i++) {
-// JsonObject dose = jArray.add<JsonObject>();
-//
-// dose[weekdayKey] = doseSchedule[i].weekday;
-// dose[hourKey] = doseSchedule[i].hour;
-// dose[minuteKey] = doseSchedule[i].minute;
-// }
-//
-// File temp = LittleFS.open(tempFile, "w");
-// if (!validateFile(temp)) {
-// return false;
-// }
-//
-// currentScheduleHash = createHash(doseSchedule, numDoses);
-// doc[crcKey] = currentScheduleHash;
-//
-// size_t bytesWritten = serializeJson(doc, temp);
-// temp.close();
-//
-// if (bytesWritten != measureJson(doc)) {
-// Serial.println(F("saveSchedule() - incomplete write!"));
-// LittleFS.remove(tempFile);
-// return false;
-// }
-//
-// if (!LittleFS.rename(tempFile, scheduleFile)) {
-// Serial.println(F("saveSchedule() - rename failed!"));
-// LittleFS.remove(tempFile);
-// return false;
-// }
-//
-// return true;
-// }
-//
-// uint32_t createHash(DoseTime* schedule, unsigned int doseCount) {
-// return crc32(schedule, doseCount * sizeof(schedule[0]));
-// }
-//
-// bool isScheduleModified(JsonDocument doc) {
-// // Checks for any schedule modifications
-// uint32_t savedHash = doc[crcKey].as<uint32_t>();
-// if (currentScheduleHash != savedHash) {
-// Serial.println(F("loadSchedule() - compiled schedule has changed! Schedule needs to be rebuilt..."));
-// return false;
-// }
-//
-// return true;
-// }
-
 void loadUserSchedule() {
   memcpy(doseSchedule, userSchedule, sizeof(userSchedule));
 
@@ -697,72 +566,6 @@ void loadDefaultSchedule() {
   // This should always equal to 1. Size checking is in case default schedule is modified or somehow corrupted
   numDoses = sizeof(defaultSchedule) / sizeof(defaultSchedule[0]);
 }
-
-// bool loadSchedule() {
-// // Loads the full schedule. This is only ran once during startup.
-// // Returns true on load success, otherwise false.
-//
-// File file = LittleFS.open(scheduleFile, "r");
-//
-// if (!validateFile(file)) {
-// Serial.println(F("loadSchedule() - Error loading schedule file!"));
-// return false;
-// }
-//
-// JsonDocument doc;
-// DeserializationError error = deserializeJson(doc, file);
-// file.close();
-//
-// if (error) {
-// Serial.println(F("loadSchedule() - Error deserializing Schedule"));
-// return false;
-// }
-//
-// JsonArray schedule = doc[dosesKey].as<JsonArray>();
-// if (!schedule) {
-// Serial.println(F("/schedule.json: 'doses' is missing or not an array. Assigning defaults"));
-// return false;
-// }
-//
-// if (isScheduleModified(doc)) {
-// // Rebuilding happens in initDoseSchedule() where this is called
-// Serial.println(F("/schedule.json: Schedule has been modified and needs to be rebuilt!"));
-// return false;
-// }
-//
-// unsigned int count = 0;
-// numDoses = 0;  // Reset number in case schedule has been modified
-//
-// for (JsonObject dose : doc[dosesKey].as<JsonArray>()) {
-// // Guarding against writing past the end of doseSchedule
-// if (count >= MAX_DOSES) {
-// Serial.println(F("loadSchedule() - Max amount of Doses Reached!"));
-// return false;
-// }
-//
-// DoseTime entry;
-//
-// // Using 'dose[] | -1' to catch any missing JsonArray keys
-// entry.weekday = dose[weekdayKey] | -1;
-// entry.hour = dose[hourKey] | -1;
-// entry.minute = dose[minuteKey] | -1;
-//
-// if (!isDateValid(entry)) {
-// Serial.println(F("loadSchedule() - Dose is missing a key. Skipping dose."));
-// } else {
-// doseSchedule[count] = entry;
-// count++;
-// }
-// }
-//
-// if (count == 0) {
-// Serial.println(F("loadSchedule() - no valid doses found in file"));
-// return false;
-// }
-//
-// numDoses = count;
-// return true;
-// }
 
 //----------------------------------------------------------------------------------------------
 // Time Operations
