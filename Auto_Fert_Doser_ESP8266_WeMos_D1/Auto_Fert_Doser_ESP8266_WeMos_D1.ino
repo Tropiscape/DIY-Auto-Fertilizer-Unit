@@ -767,7 +767,7 @@ void printLcdLine(uint8_t row, const char* text) {
   }
 
   char line[LCD_BUFFER_SIZE];
-  snprintf(line, sizeof(line), "%-s", text);  // Pad any unused blocks with spaces to prevent leftover characters
+  snprintf(line, sizeof(line), "%-*s", LCD_COLUMNS, text);  // Pad any unused blocks with spaces to prevent leftover characters
   lcd.setCursor(0, row);
   lcd.print(line);
 }
