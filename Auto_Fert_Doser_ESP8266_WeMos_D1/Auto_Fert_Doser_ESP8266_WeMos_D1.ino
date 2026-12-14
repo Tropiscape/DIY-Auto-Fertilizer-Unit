@@ -117,8 +117,6 @@ static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
-// static_assert(UTC_OFFSET_HOURS >= -12 && UTC_OFFSET_HOURS <= 14, "UTC_OFFSET_HOURS must be between -12 and 14!");
-// static_assert(UTC_OFFSET_MINUTES == 0 || UTC_OFFSET_MINUTES == 30 || UTC_OFFSET_MINUTES == 45, "UTC_OFFSET_MINUTES must be 0, 30, or 45!");
 
 volatile bool failsafeTripped = false;
 
