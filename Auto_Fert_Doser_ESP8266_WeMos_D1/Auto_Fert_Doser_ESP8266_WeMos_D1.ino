@@ -41,7 +41,7 @@ constexpr char ssid[] = "<WI-FI NETWORK NAME HERE>";
 constexpr char password[] = "<PASSWORD HERE>";
 
 // Timezones can be found here (TZ identifier):
-// https://en.wikipedia.org/wiki/List_of_tz_database_time_zones/
+// https://en.wikipedia.org/wiki/List_of_tz_database_time_zones#List
 #define TIMEZONE TZ_America_Edmonton
 
 constexpr bool use24HourTime = false;
