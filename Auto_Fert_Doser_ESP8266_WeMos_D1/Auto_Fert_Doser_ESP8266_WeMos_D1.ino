@@ -40,8 +40,9 @@ struct DoseTime {
 constexpr char ssid[] = "<WI-FI NETWORK NAME HERE>";
 constexpr char password[] = "<PASSWORD HERE>";
 
-// Timezones can be found here (TZ identifier):
-// https://en.wikipedia.org/wiki/List_of_tz_database_time_zones#List
+// Timezone: copy a TZ_<NAME> from the ESP8266 core's TZ.h
+// https://github.com/esp8266/Arduino/blob/master/cores/esp8266/TZ.h
+// Must use #define as TZ_<NAME> uses PSTR(), which only works inside functions
 #define TIMEZONE TZ_America_Edmonton
 
 constexpr bool use24HourTime = false;
