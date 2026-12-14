@@ -44,10 +44,10 @@ constexpr char password[] = "<PASSWORD HERE>";
 // https://en.wikipedia.org/wiki/List_of_tz_database_time_zones/
 #define TIMEZONE TZ_America_Edmonton
 
+constexpr bool use24HourTime = false;
 constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
 constexpr char ntpServer2[] = "pool.ntp.org";         // Backup server 2
 constexpr char ntpServer3[] = "ntp.netnode.se";       // Backup server 3
-constexpr int timeFormat = 0;                         // 0 for 12-hour; 1 for 24-hour
 
 // Pump Calibration
 constexpr float doseAmount = 1.0;           // Duration of the dose in Milliliters (ml).
@@ -113,7 +113,6 @@ static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zer
 static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than zero!");
 static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
 static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
-static_assert(timeFormat == 0 || timeFormat == 1, "timeFormat must be 0 (12-hour) or 1 (24-hour)!");
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
@@ -429,16 +428,19 @@ void printSchedule() {
     Serial.print((const char*)pgm_read_ptr(&(weekdayNames[doseSchedule[i].weekday])));
     Serial.print(F(" @ "));
 
-    if (timeFormat == 0) {
-      int displayHour = (hour % 12) != 0 ? (hour % 12) : 12;
+    if (!use24HourTime) {
+      // 12-Hour Format
+      uint8_t displayHour = (hour % 12) != 0 ? (hour % 12) : 12;
       const char* ampm = hour < 12 ? "AM" : "PM";
       Serial.print(displayHour);
       Serial.print(F(":"));
+
       if (minute < 10) Serial.print(F("0"));
       Serial.print(minute);
       Serial.print(F(" "));
       Serial.println(ampm);
     } else {
+      // 24-Hour Format
       Serial.print(hour);
       Serial.print(F(":"));
       if (minute < 10) Serial.print(F("0"));
@@ -728,8 +730,7 @@ void updateDisplay() {
   lcd.clear();
   getDate(dateStr, sizeof(dateStr));
 
-
-  if (timeFormat == 0) {
+  if (!use24HourTime) {
     get12Time(timeStr, sizeof(timeStr));
   } else {
     get24Time(timeStr, sizeof(timeStr));
