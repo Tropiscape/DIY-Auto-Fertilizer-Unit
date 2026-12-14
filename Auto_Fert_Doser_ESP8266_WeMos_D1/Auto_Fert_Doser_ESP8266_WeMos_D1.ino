@@ -40,12 +40,10 @@ struct DoseTime {
 constexpr char ssid[] = "<WI-FI NETWORK NAME HERE>";
 constexpr char password[] = "<PASSWORD HERE>";
 
-// Timezones can be found here:
-// https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
-// TODO(#11): Replace the raw POSIX string, whose sign is inverted ("<+06>+6" is actually UTC-6). Two built-in options:
+// Timezones can be found here (TZ identifier):
+// https://en.wikipedia.org/wiki/List_of_tz_database_time_zones/
+#define TIMEZONE TZ_America_Edmonton
 
-
-constexpr char timezone[] = "<+06>+6";                // ex. GMT -6
 constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
 constexpr char ntpServer2[] = "pool.ntp.org";         // Backup server 2
 constexpr char ntpServer3[] = "ntp.netnode.se";       // Backup server 3
@@ -119,6 +117,8 @@ static_assert(timeFormat == 0 || timeFormat == 1, "timeFormat must be 0 (12-hour
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
+// static_assert(UTC_OFFSET_HOURS >= -12 && UTC_OFFSET_HOURS <= 14, "UTC_OFFSET_HOURS must be between -12 and 14!");
+// static_assert(UTC_OFFSET_MINUTES == 0 || UTC_OFFSET_MINUTES == 30 || UTC_OFFSET_MINUTES == 45, "UTC_OFFSET_MINUTES must be 0, 30, or 45!");
 
 volatile bool failsafeTripped = false;
 
@@ -248,7 +248,7 @@ void printPumpPinsConfig() {
 }
 
 void initTime() {
-  configTzTime(timezone, ntpServer1, ntpServer2, ntpServer3);
+  configTzTime(TIMEZONE, ntpServer1, ntpServer2, ntpServer3);
 
   lcd.clear();
   lcd.setCursor(0, 0);
