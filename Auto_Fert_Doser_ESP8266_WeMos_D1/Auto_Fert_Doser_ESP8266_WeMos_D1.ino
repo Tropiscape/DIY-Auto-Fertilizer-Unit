@@ -86,8 +86,7 @@ constexpr uint8_t LCD_BOTTOM_ROW = 1;
 constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
 constexpr unsigned long FAILSAFE_MARGIN_MS = (FAILSAFE_MARGIN_ML / PUMP_CALIBRATION) * 1000.0 + 0.5;  // Failsafe stop time. Dose time + FAILSAFE_MARGIN_ML worth of pumping
 
-// Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
-constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
+constexpr uint8_t DAYS_IN_A_WEEK = 7;
 constexpr unsigned long SECONDS_PER_MINUTE = 60;
 constexpr unsigned long SECONDS_PER_HOUR = 3600;
 constexpr unsigned long SECONDS_PER_DAY = 86400;
@@ -95,6 +94,9 @@ constexpr unsigned long SECONDS_PER_WEEK = 604800;
 constexpr unsigned long WIFI_TIMEOUT = 30000;                       // 30 second timeout
 constexpr unsigned long NTP_TIMEOUT = 45000;                        // 45 second timeout
 constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
+
+// Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
+constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
 constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
 constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
 
