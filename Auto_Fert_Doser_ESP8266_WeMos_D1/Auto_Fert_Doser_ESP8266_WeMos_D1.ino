@@ -97,6 +97,7 @@ constexpr unsigned long NTP_TIMEOUT = 45000;                        // 45 second
 constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
 constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
 constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
+
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
@@ -124,7 +125,7 @@ volatile bool failsafeTripped = false;
 unsigned long lastDisplayUpdate = 0;
 unsigned long pumpStartTime = 0;
 int numDoses = 0;
-int currentDoseIndex = 0;
+int nextDoseIndex = 0;
 int buttonState = HIGH;
 bool pumpActivated = false;
 bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
@@ -286,7 +287,7 @@ void initDoseSchedule() {
   initIndex(doseSchedule, numDoses);
   Serial.println(F("================================================="));
   Serial.println(F("Next Dose:"));
-  printDose(doseSchedule[currentDoseIndex]);
+  printDose(doseSchedule[nextDoseIndex]);
 }
 
 //----------------------------------------------------------------------------------------------
@@ -399,7 +400,7 @@ bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
 }
 
 bool isCurrentDoseLastEntry() {
-  if (currentDoseIndex + 1 >= numDoses) {
+  if (nextDoseIndex + 1 >= numDoses) {
     return true;
   }
 
@@ -468,13 +469,13 @@ void initIndex(DoseTime* schedule, int size) {
   // Find the first dose in the future.
   for (int i = 0; i < size; i++) {
     if (compareDoseTime(dose, schedule[i])) {
-      currentDoseIndex = i;
+      nextDoseIndex = i;
       return;
     }
   }
 
   // Wrap around to the start of the week if no dose if found.
-  currentDoseIndex = 0;
+  nextDoseIndex = 0;
 }
 
 // Obtain and update next dose
@@ -486,13 +487,13 @@ void updateNextDose() {
 
   // Wrap around to the first scheduled dose if at the end of schedule list.
   if (isCurrentDoseLastEntry()) {
-    currentDoseIndex = 0;
+    nextDoseIndex = 0;
   } else {
-    currentDoseIndex++;
+    nextDoseIndex++;
   }
 
   // Print the next dose details
-  DoseTime nextDose = doseSchedule[currentDoseIndex];
+  DoseTime nextDose = doseSchedule[nextDoseIndex];
   Serial.print(F("Next Dose: "));
   printDose(nextDose);
 }
