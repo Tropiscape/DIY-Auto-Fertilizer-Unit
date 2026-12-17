@@ -566,19 +566,12 @@ void handleScheduledDose() {
     return;
   }
 
-  long timeDiff = ((timeToSeconds(getNowTime()) - doseTimeToSeconds(doseSchedule[nextDoseIndex])) + SECONDS_PER_WEEK) % SECONDS_PER_WEEK;
-
-  if (timeDiff > DOSE_WINDOW) {
-    doseFiredInWindow = false;  // Reset since we are outside the window now
-    return;
+  if (now - nextDoseEpoch <= DOSE_WINDOW) {
+    runPump("Scheduled Dose!");
+  } else {
+    Serial.println(F("Dose missed by more than DOSE_WINDOW, skipping..."));
   }
 
-  if (doseFiredInWindow) {
-    return;  // Skip if the dose has already ran within the dose window
-  }
-
-  doseFiredInWindow = true;
-  runPump("Scheduled Dose!");
   updateNextDose(now);
 }
 
