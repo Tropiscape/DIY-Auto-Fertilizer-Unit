@@ -31,6 +31,7 @@ struct DoseTime {
   int weekday;
   int hour;
   int minute;
+  int second = 0;  // Optional
 };
 
 // -----------------------------------------------------------------------------------
@@ -131,6 +132,7 @@ int nextDoseIndex = 0;
 int buttonState = HIGH;
 bool pumpActivated = false;
 bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
+time_t nextDoseEpoch;
 
 // -----------------------------------------------------------------------------------
 
@@ -286,7 +288,9 @@ void initDoseSchedule() {
   }
 
   printSchedule();
-  initIndex(doseSchedule, numDoses);
+  // initIndex(doseSchedule, numDoses);
+
+  updateNextDose(getNowEpoch());
   Serial.println(F("================================================="));
   Serial.println(F("Next Dose:"));
   printDose(doseSchedule[nextDoseIndex]);
@@ -319,6 +323,10 @@ tm* getNowTime() {
   return localtime(&now);
 }
 
+time_t getNowEpoch() {
+  return time(nullptr);
+}
+
 long timeToSeconds(tm* timeinfo) {
   return timeinfo->tm_wday * SECONDS_PER_DAY
          + timeinfo->tm_hour * SECONDS_PER_HOUR
@@ -329,6 +337,17 @@ long doseTimeToSeconds(DoseTime doseTime) {
   return doseTime.weekday * SECONDS_PER_DAY
          + doseTime.hour * SECONDS_PER_HOUR
          + doseTime.minute * SECONDS_PER_MINUTE;
+}
+
+// Coverts a doseTime to Epoch with respect to the current date
+time_t doseTimeToEpoch(const DoseTime& doseTime, struct tm targetTime, uint8_t daysAhead) {
+  targetTime.tm_mday += daysAhead;
+  targetTime.tm_hour = doseTime.hour;
+  targetTime.tm_min = doseTime.minute;
+  targetTime.tm_sec = doseTime.second;
+  targetTime.tm_isdst = -1;  // Let mktime() handle daylight savings
+
+  return mktime(&targetTime);
 }
 
 // Moves valid doses to the front of the array, anything past the returned count is leftover. Returns the number of valid doses (0 if none are valid).
@@ -409,6 +428,29 @@ bool isCurrentDoseLastEntry() {
   return false;
 }
 
+time_t getNextDoseEpoch(const DoseTime& doseTime, time_t now, const struct tm& nowTime) {
+  // struct tm currentTime = *localtime(&now); // Copy rather than pointer
+
+  // How far the next dose is in terms of days
+  uint8_t daysAhead = (doseTime.weekday - nowTime.tm_wday + DAYS_IN_A_WEEK) % DAYS_IN_A_WEEK;
+  time_t doseEpoch = doseTimeToEpoch(doseTime, nowTime, daysAhead);
+
+  if (doseEpoch <= now) {
+    // Dose time already passed, advance to the next dose
+    doseEpoch = doseTimeToEpoch(doseTime, nowTime, daysAhead + DAYS_IN_A_WEEK);
+  }
+
+  // uint8_t daysAhead = (doseTime.weekday - currentTime.tm_wday + DAYS_IN_A_WEEK) % DAYS_IN_A_WEEK;
+  // time_t doseEpoch = doseTimeToEpoch(doseTime, currentTime, daysAhead);
+
+  // if (doseEpoch <= now) {
+  // // Dose time already passed, advance to the next dose
+  // doseEpoch = doseTimeToEpoch(doseTime, currentTime, daysAhead + DAYS_IN_A_WEEK);
+  // }
+
+  return doseEpoch;
+}
+
 void printSchedule() {
   Serial.print(F("\n"));
   Serial.println(F("================================================="));
@@ -454,58 +496,77 @@ void printSchedule() {
 }
 
 // Obtain initial dose with respect to the current day. This is only ran once during setup.
-void initIndex(DoseTime* schedule, int size) {
+// void initIndex(DoseTime* schedule, int size) {
+//
+// if (size <= 0) {
+// Serial.println(F("initIndex() - Schedule needs to be larger than 0!"));
+// return;
+// }
+//
+// DoseTime dose;
+// struct tm* timeinfo = getNowTime();
+//
+// dose.weekday = timeinfo->tm_wday;
+// dose.hour = timeinfo->tm_hour;
+// dose.minute = timeinfo->tm_min;
+//
+// // Find the first dose in the future.
+// for (int i = 0; i < size; i++) {
+// if (compareDoseTime(dose, schedule[i])) {
+// nextDoseIndex = i;
+// return;
+// }
+// }
+//
+// // Wrap around to the start of the week if no dose if found.
+// nextDoseIndex = 0;
+// }
 
-  if (size <= 0) {
-    Serial.println(F("initIndex() - Schedule needs to be larger than 0!"));
+// Obtain and update next dose with respect to the current date
+void updateNextDose(time_t now) {
+
+  if (numDoses == 0) {
     return;
   }
 
-  DoseTime dose;
-  struct tm* timeinfo = getNowTime();
+  struct tm nowTime = *localtime(&now);
 
-  dose.weekday = timeinfo->tm_wday;
-  dose.hour = timeinfo->tm_hour;
-  dose.minute = timeinfo->tm_min;
+  nextDoseIndex = 0;
+  nextDoseEpoch = getNextDoseEpoch(doseSchedule[0], now, nowTime);
 
-  // Find the first dose in the future.
-  for (int i = 0; i < size; i++) {
-    if (compareDoseTime(dose, schedule[i])) {
+  // Check every dose and keep the soonest. While the list is sorted, the next entry may not exactly be the next dose due to DST changes or clock jumps
+  for (uint8_t i = 1; i < numDoses; i++) {
+    time_t doseEpoch = getNextDoseEpoch(doseSchedule[i], now, nowTime);
+
+    if (doseEpoch < nextDoseEpoch) {
+      nextDoseEpoch = doseEpoch;
       nextDoseIndex = i;
-      return;
     }
   }
 
-  // Wrap around to the start of the week if no dose if found.
-  nextDoseIndex = 0;
-}
-
-// Obtain and update next dose
-void updateNextDose() {
-
-  if (numDoses == 1) {
-    return;
-  }
-
-  // Wrap around to the first scheduled dose if at the end of schedule list.
-  if (isCurrentDoseLastEntry()) {
-    nextDoseIndex = 0;
-  } else {
-    nextDoseIndex++;
-  }
-
   // Print the next dose details
-  DoseTime nextDose = doseSchedule[nextDoseIndex];
   Serial.print(F("Next Dose: "));
-  printDose(nextDose);
+  printDose(doseSchedule[nextDoseIndex]);
 }
+
+
+
+
+
 
 void handleScheduledDose() {
   if (pumpActivated || numDoses == 0) {
     return;
   }
 
-  long timeDiff = ((timeToSeconds(getNowTime()) - doseTimeToSeconds(doseSchedule[currentDoseIndex])) + SECONDS_PER_WEEK) % SECONDS_PER_WEEK;
+  time_t now = getNowEpoch();
+
+  // Do nothing if it's not the dose time
+  if (now < nextDoseEpoch) {
+    return;
+  }
+
+  long timeDiff = ((timeToSeconds(getNowTime()) - doseTimeToSeconds(doseSchedule[nextDoseIndex])) + SECONDS_PER_WEEK) % SECONDS_PER_WEEK;
 
   if (timeDiff > DOSE_WINDOW) {
     doseFiredInWindow = false;  // Reset since we are outside the window now
@@ -518,7 +579,7 @@ void handleScheduledDose() {
 
   doseFiredInWindow = true;
   runPump("Scheduled Dose!");
-  updateNextDose();
+  updateNextDose(now);
 }
 
 void printDose(DoseTime dose) {
