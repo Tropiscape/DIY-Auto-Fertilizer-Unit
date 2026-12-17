@@ -92,9 +92,9 @@ constexpr unsigned long SECONDS_PER_MINUTE = 60;
 constexpr unsigned long SECONDS_PER_HOUR = 3600;
 constexpr unsigned long SECONDS_PER_DAY = 86400;
 constexpr unsigned long SECONDS_PER_WEEK = 604800;
-constexpr unsigned long WIFI_TIMEOUT = 30000;                       // 30 second timeout
-constexpr unsigned long NTP_TIMEOUT = 45000;                        // 45 second timeout
-constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
+constexpr unsigned long WIFI_TIMEOUT = 30000;          // 30 second timeout
+constexpr unsigned long NTP_TIMEOUT = 45000;           // 45 second timeout
+constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;  // Time to display message after successful pump
 
 // Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
 constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
@@ -131,7 +131,6 @@ int numDoses = 0;
 int nextDoseIndex = 0;
 int buttonState = HIGH;
 bool pumpActivated = false;
-bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
 time_t nextDoseEpoch;
 
 // -----------------------------------------------------------------------------------
@@ -327,18 +326,6 @@ time_t getNowEpoch() {
   return time(nullptr);
 }
 
-long timeToSeconds(tm* timeinfo) {
-  return timeinfo->tm_wday * SECONDS_PER_DAY
-         + timeinfo->tm_hour * SECONDS_PER_HOUR
-         + timeinfo->tm_min * SECONDS_PER_MINUTE;
-}
-
-long doseTimeToSeconds(DoseTime doseTime) {
-  return doseTime.weekday * SECONDS_PER_DAY
-         + doseTime.hour * SECONDS_PER_HOUR
-         + doseTime.minute * SECONDS_PER_MINUTE;
-}
-
 // Coverts a doseTime to Epoch with respect to the current date
 time_t doseTimeToEpoch(const DoseTime& doseTime, struct tm targetTime, uint8_t daysAhead) {
   targetTime.tm_mday += daysAhead;
@@ -420,17 +407,7 @@ bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
   return date1.minute < date2.minute;
 }
 
-bool isCurrentDoseLastEntry() {
-  if (nextDoseIndex + 1 >= numDoses) {
-    return true;
-  }
-
-  return false;
-}
-
 time_t getNextDoseEpoch(const DoseTime& doseTime, time_t now, const struct tm& nowTime) {
-  // struct tm currentTime = *localtime(&now); // Copy rather than pointer
-
   // How far the next dose is in terms of days
   uint8_t daysAhead = (doseTime.weekday - nowTime.tm_wday + DAYS_IN_A_WEEK) % DAYS_IN_A_WEEK;
   time_t doseEpoch = doseTimeToEpoch(doseTime, nowTime, daysAhead);
@@ -439,14 +416,6 @@ time_t getNextDoseEpoch(const DoseTime& doseTime, time_t now, const struct tm& n
     // Dose time already passed, advance to the next dose
     doseEpoch = doseTimeToEpoch(doseTime, nowTime, daysAhead + DAYS_IN_A_WEEK);
   }
-
-  // uint8_t daysAhead = (doseTime.weekday - currentTime.tm_wday + DAYS_IN_A_WEEK) % DAYS_IN_A_WEEK;
-  // time_t doseEpoch = doseTimeToEpoch(doseTime, currentTime, daysAhead);
-
-  // if (doseEpoch <= now) {
-  // // Dose time already passed, advance to the next dose
-  // doseEpoch = doseTimeToEpoch(doseTime, currentTime, daysAhead + DAYS_IN_A_WEEK);
-  // }
 
   return doseEpoch;
 }
@@ -495,33 +464,6 @@ void printSchedule() {
   Serial.println(F("=================================================\n"));
 }
 
-// Obtain initial dose with respect to the current day. This is only ran once during setup.
-// void initIndex(DoseTime* schedule, int size) {
-//
-// if (size <= 0) {
-// Serial.println(F("initIndex() - Schedule needs to be larger than 0!"));
-// return;
-// }
-//
-// DoseTime dose;
-// struct tm* timeinfo = getNowTime();
-//
-// dose.weekday = timeinfo->tm_wday;
-// dose.hour = timeinfo->tm_hour;
-// dose.minute = timeinfo->tm_min;
-//
-// // Find the first dose in the future.
-// for (int i = 0; i < size; i++) {
-// if (compareDoseTime(dose, schedule[i])) {
-// nextDoseIndex = i;
-// return;
-// }
-// }
-//
-// // Wrap around to the start of the week if no dose if found.
-// nextDoseIndex = 0;
-// }
-
 // Obtain and update next dose with respect to the current date
 void updateNextDose(time_t now) {
 
@@ -548,11 +490,6 @@ void updateNextDose(time_t now) {
   Serial.print(F("Next Dose: "));
   printDose(doseSchedule[nextDoseIndex]);
 }
-
-
-
-
-
 
 void handleScheduledDose() {
   if (pumpActivated || numDoses == 0) {
@@ -602,7 +539,7 @@ void IRAM_ATTR pumpFailsafeISR() {
 }
 
 // Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
-// Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this
+//! Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this!
 void armPumpFailsafe() {
   failsafeTripped = false;
   timer1_attachInterrupt(pumpFailsafeISR);
