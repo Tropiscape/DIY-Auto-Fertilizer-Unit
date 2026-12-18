@@ -59,7 +59,7 @@ constexpr float FAILSAFE_MARGIN_ML = 0.05;  // Upper limit of extra volume the f
 constexpr long DOSE_WINDOW = 300;           // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
 
 const DoseTime userSchedule[] = {
-  // Format: { Day, Hour (24hr Format), Minute }
+  // Format: { Day, Hour (24hr Format), Minute, Second (optional)}
   // Ex. {SATURDAY, 13, 0} = Saturday @ 1:00 pm or 13:00.
   // Min Hour = 0; Max Hour = 23 (Hour 24 == 0)
   // Min Minute = 0; Max Minute = 59 (Minute 60 == 0)
