@@ -511,7 +511,7 @@ void handleScheduledDose() {
 }
 
 void printDose(DoseTime dose) {
-  Serial.println(F("-------------------------------------------------"));
+  Serial.println(F("\n-------------------------------------------------"));
   Serial.print(F("Day: "));
 
   if (dose.weekday <= SATURDAY && dose.weekday >= SUNDAY) {
