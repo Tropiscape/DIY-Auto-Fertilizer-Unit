@@ -623,8 +623,6 @@ void handlePumpOperation() {
     Serial.println(F("Pump failsafe reached, stopping pump!"));
     stopPump("Failsafe loop");
   } else if (elapsed >= PUMP_DURATION) {
-    Serial.println(F("Pump duration reached, stopping pump!"));
-
     // How far past the PUMP_DURATION the normal stop ran (caused via loop() timing)
     // Use the worst value seen to estimate FAILSAFE_MARGIN_ML, if needed
     Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
