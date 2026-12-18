@@ -431,7 +431,10 @@ void printSchedule() {
   Serial.println(F("                    SCHEDULE                     "));
   Serial.println(F("================================================="));
   Serial.print(F("Total Doses: "));
-  Serial.println(numDoses);
+  Serial.print(numDoses);
+  Serial.print(F(" @ "));
+  Serial.print(doseAmount);
+  Serial.println(F(" mL"));
   Serial.println(F("-------------------------------------------------"));
 
   for (int i = 0; i < numDoses; i++) {
