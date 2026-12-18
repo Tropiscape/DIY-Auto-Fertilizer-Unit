@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <TZ.h>
 
+constexpr bool debugPrint = false;       // Set to true for general printing to Serial
+constexpr bool debugPrintClock = false;  // Set to true for printing DateTime to Serial for debugging
+
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 
 // Initialize LCD. Adjust I2C address to match yours
@@ -480,9 +483,11 @@ void updateNextDose(time_t now) {
     }
   }
 
-  // Print the next dose details
-  Serial.print(F("Next Dose: "));
-  printDose(doseSchedule[nextDoseIndex]);
+  if (debugPrint) {
+    // Print the next dose details
+    Serial.print(F("Next Dose: "));
+    printDose(doseSchedule[nextDoseIndex]);
+  }
 
   Serial.print(F("\nNext Dose in Epoch: "));
   printNextDoseEpoch(nextDoseEpoch);
@@ -625,9 +630,12 @@ void handlePumpOperation() {
   } else if (elapsed >= PUMP_DURATION) {
     // How far past the PUMP_DURATION the normal stop ran (caused via loop() timing)
     // Use the worst value seen to estimate FAILSAFE_MARGIN_ML, if needed
-    Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
-    Serial.print(elapsed - PUMP_DURATION);
-    Serial.println(F(" ms"));
+
+    if (debugPrint) {
+      Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
+      Serial.print(elapsed - PUMP_DURATION);
+      Serial.println(F(" ms"));
+    }
     stopPump("Dose Complete");
   }
 }
@@ -745,11 +753,12 @@ void updateDisplay() {
   printLcdLine(LCD_TOP_ROW, dateStr);
   printLcdLine(LCD_BOTTOM_ROW, timeStr);
 
-  Serial.println(dateStr);
-  Serial.println(timeStr);
-  Serial.println(F(""));
+  if (debugPrintClock) {
+    Serial.println(dateStr);
+    Serial.println(timeStr);
+    Serial.println(F(""));
+  }
 }
-
 
 void handleDisplayUpdate() {
   static time_t lastShownTime = 0;
