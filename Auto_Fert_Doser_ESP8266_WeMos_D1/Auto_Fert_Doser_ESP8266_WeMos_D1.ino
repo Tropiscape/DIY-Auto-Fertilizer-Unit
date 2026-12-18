@@ -3,7 +3,11 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <algorithm>
+#include <time.h>
 #include <TZ.h>
+
+constexpr bool debugPrint = false;       // Set to true for general printing to Serial
+constexpr bool debugPrintClock = false;  // Set to true for printing DateTime to Serial for debugging
 
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 
@@ -31,6 +35,7 @@ struct DoseTime {
   int weekday;
   int hour;
   int minute;
+  int second = 0;  // Optional
 };
 
 // -----------------------------------------------------------------------------------
@@ -40,16 +45,15 @@ struct DoseTime {
 constexpr char ssid[] = "<WI-FI NETWORK NAME HERE>";
 constexpr char password[] = "<PASSWORD HERE>";
 
-// Timezones can be found here:
-// https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
-// TODO(#11): Replace the raw POSIX string, whose sign is inverted ("<+06>+6" is actually UTC-6). Two built-in options:
+// Timezone: copy a TZ_<NAME> from the ESP8266 core's TZ.h
+// https://github.com/esp8266/Arduino/blob/master/cores/esp8266/TZ.h
+// Must use #define as TZ_<NAME> uses PSTR(), which only works inside functions
+#define TIMEZONE TZ_America_Edmonton
 
-
-constexpr char timezone[] = "<+06>+6";                // ex. GMT -6
+constexpr bool use24HourTime = false;
 constexpr char ntpServer1[] = "time.cloudflare.com";  // Main Server to sync time with
 constexpr char ntpServer2[] = "pool.ntp.org";         // Backup server 2
 constexpr char ntpServer3[] = "ntp.netnode.se";       // Backup server 3
-constexpr int timeFormat = 0;                         // 0 for 12-hour; 1 for 24-hour
 
 // Pump Calibration
 constexpr float doseAmount = 1.0;           // Duration of the dose in Milliliters (ml).
@@ -59,10 +63,11 @@ constexpr float FAILSAFE_MARGIN_ML = 0.05;  // Upper limit of extra volume the f
 constexpr long DOSE_WINDOW = 300;           // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
 
 const DoseTime userSchedule[] = {
-  // Format: { Day, Hour (24hr Format), Minute }
+  // Format: { Day, Hour (24hr Format), Minute, Second (optional)}
   // Ex. {SATURDAY, 13, 0} = Saturday @ 1:00 pm or 13:00.
   // Min Hour = 0; Max Hour = 23 (Hour 24 == 0)
   // Min Minute = 0; Max Minute = 59 (Minute 60 == 0)
+  // Min Second = 0; Max Second = 59 (Second 60 == 0)
   // Entries that are out of bounds are DROPPED!
   { SUNDAY, 9, 0 },
   { MONDAY, 9, 0 },
@@ -87,17 +92,20 @@ constexpr uint8_t LCD_BOTTOM_ROW = 1;
 constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
 constexpr unsigned long FAILSAFE_MARGIN_MS = (FAILSAFE_MARGIN_ML / PUMP_CALIBRATION) * 1000.0 + 0.5;  // Failsafe stop time. Dose time + FAILSAFE_MARGIN_ML worth of pumping
 
-// Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
-constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
+constexpr uint8_t DAYS_IN_A_WEEK = 7;
 constexpr unsigned long SECONDS_PER_MINUTE = 60;
 constexpr unsigned long SECONDS_PER_HOUR = 3600;
 constexpr unsigned long SECONDS_PER_DAY = 86400;
 constexpr unsigned long SECONDS_PER_WEEK = 604800;
-constexpr unsigned long WIFI_TIMEOUT = 30000;                       // 30 second timeout
-constexpr unsigned long NTP_TIMEOUT = 45000;                        // 45 second timeout
-constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;               // Time to display message after successful pump
+constexpr unsigned long WIFI_TIMEOUT = 30000;          // 30 second timeout
+constexpr unsigned long NTP_TIMEOUT = 45000;           // 45 second timeout
+constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;  // Time to display message after successful pump
+
+// Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
+constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
 constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
 constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
+
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
@@ -115,7 +123,6 @@ static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zer
 static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than zero!");
 static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
 static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
-static_assert(timeFormat == 0 || timeFormat == 1, "timeFormat must be 0 (12-hour) or 1 (24-hour)!");
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
@@ -126,10 +133,10 @@ volatile bool failsafeTripped = false;
 unsigned long lastDisplayUpdate = 0;
 unsigned long pumpStartTime = 0;
 int numDoses = 0;
-int currentDoseIndex = 0;
+int nextDoseIndex = 0;
 int buttonState = HIGH;
 bool pumpActivated = false;
-bool doseFiredInWindow = true;  // Fresh boots should count as "dosed"
+time_t nextDoseEpoch;
 
 // -----------------------------------------------------------------------------------
 
@@ -151,7 +158,7 @@ void initLCD() {
   Serial.println(F("Starting setup..."));
   lcd.clear();
 
-  printLcdLine(LCD_TOP_ROW, "starting");
+  printLcdLine(LCD_TOP_ROW, "Starting");
   printLcdLine(LCD_BOTTOM_ROW, "Setup...");
 }
 
@@ -248,7 +255,7 @@ void printPumpPinsConfig() {
 }
 
 void initTime() {
-  configTzTime(timezone, ntpServer1, ntpServer2, ntpServer3);
+  configTzTime(TIMEZONE, ntpServer1, ntpServer2, ntpServer3);
 
   lcd.clear();
   lcd.setCursor(0, 0);
@@ -285,10 +292,9 @@ void initDoseSchedule() {
   }
 
   printSchedule();
-  initIndex(doseSchedule, numDoses);
+
   Serial.println(F("================================================="));
-  Serial.println(F("Next Dose:"));
-  printDose(doseSchedule[currentDoseIndex]);
+  updateNextDose(getNowEpoch());
 }
 
 //----------------------------------------------------------------------------------------------
@@ -310,24 +316,24 @@ bool isDateValid(const DoseTime& doseTime) {
     return false;
   }
 
+  // Prevent any out of bounds seconds
+  if ((doseTime.second < 0) || (doseTime.second > 59)) {
+    return false;
+  }
+
   return true;
 }
 
-tm* getNowTime() {
-  time_t now = time(nullptr);
-  return localtime(&now);
-}
+// Coverts a doseTime to Epoch with respect to the current date
+// time_t for 64-bit epochs. This is to avoid the 2038 problem
+time_t doseTimeToEpoch(const DoseTime& doseTime, struct tm targetTime, uint8_t daysAhead) {
+  targetTime.tm_mday += daysAhead;
+  targetTime.tm_hour = doseTime.hour;
+  targetTime.tm_min = doseTime.minute;
+  targetTime.tm_sec = doseTime.second;
+  targetTime.tm_isdst = -1;  // Let mktime() handle daylight savings
 
-long timeToSeconds(tm* timeinfo) {
-  return timeinfo->tm_wday * SECONDS_PER_DAY
-         + timeinfo->tm_hour * SECONDS_PER_HOUR
-         + timeinfo->tm_min * SECONDS_PER_MINUTE;
-}
-
-long doseTimeToSeconds(DoseTime doseTime) {
-  return doseTime.weekday * SECONDS_PER_DAY
-         + doseTime.hour * SECONDS_PER_HOUR
-         + doseTime.minute * SECONDS_PER_MINUTE;
+  return mktime(&targetTime);
 }
 
 // Moves valid doses to the front of the array, anything past the returned count is leftover. Returns the number of valid doses (0 if none are valid).
@@ -382,7 +388,8 @@ int removeDuplicates(DoseTime* schedule, int numberOfDoses) {
 bool isSameDoseTime(const DoseTime& date1, const DoseTime& date2) {
   return date1.weekday == date2.weekday
          && date1.hour == date2.hour
-         && date1.minute == date2.minute;
+         && date1.minute == date2.minute
+         && date1.second == date2.second;
 }
 
 bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
@@ -397,15 +404,25 @@ bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
   }
 
   // If both weekday and hour are the same, compare the minute
-  return date1.minute < date2.minute;
-}
-
-bool isCurrentDoseLastEntry() {
-  if (currentDoseIndex + 1 >= numDoses) {
-    return true;
+  if (date1.minute != date2.minute) {
+    return date1.minute < date2.minute;
   }
 
-  return false;
+  // Otherwise, compare seconds
+  return date1.second < date2.second;
+}
+
+time_t getNextDoseEpoch(const DoseTime& doseTime, time_t now, const struct tm& nowTime) {
+  // How far the next dose is in terms of days
+  uint8_t daysAhead = (doseTime.weekday - nowTime.tm_wday + DAYS_IN_A_WEEK) % DAYS_IN_A_WEEK;
+  time_t doseEpoch = doseTimeToEpoch(doseTime, nowTime, daysAhead);
+
+  if (doseEpoch <= now) {
+    // Dose time already passed, advance to the next dose
+    doseEpoch = doseTimeToEpoch(doseTime, nowTime, daysAhead + DAYS_IN_A_WEEK);
+  }
+
+  return doseEpoch;
 }
 
 void printSchedule() {
@@ -414,12 +431,17 @@ void printSchedule() {
   Serial.println(F("                    SCHEDULE                     "));
   Serial.println(F("================================================="));
   Serial.print(F("Total Doses: "));
-  Serial.println(numDoses);
+  Serial.print(numDoses);
+  Serial.print(F(" @ "));
+  Serial.print(doseAmount);
+  Serial.println(F(" mL"));
   Serial.println(F("-------------------------------------------------"));
 
   for (int i = 0; i < numDoses; i++) {
     int hour = doseSchedule[i].hour;
     int minute = doseSchedule[i].minute;
+    int second = doseSchedule[i].second;
+    char timeText[16];
 
     Serial.print(F("Dose "));
     Serial.print(i + 1);
@@ -429,71 +451,51 @@ void printSchedule() {
     Serial.print((const char*)pgm_read_ptr(&(weekdayNames[doseSchedule[i].weekday])));
     Serial.print(F(" @ "));
 
-    if (timeFormat == 0) {
-      int displayHour = (hour % 12) != 0 ? (hour % 12) : 12;
-      const char* ampm = hour < 12 ? "AM" : "PM";
-      Serial.print(displayHour);
-      Serial.print(F(":"));
-      if (minute < 10) Serial.print(F("0"));
-      Serial.print(minute);
-      Serial.print(F(" "));
-      Serial.println(ampm);
+    if (use24HourTime) {
+      snprintf(timeText, sizeof(timeText), "%d:%02d:%02d", hour, minute, second);
     } else {
-      Serial.print(hour);
-      Serial.print(F(":"));
-      if (minute < 10) Serial.print(F("0"));
-      Serial.println(minute);
+      uint8_t displayHour = (hour % 12) != 0 ? (hour % 12) : 12;
+      const char* ampm = hour < 12 ? "AM" : "PM";
+      snprintf(timeText, sizeof(timeText), "%d:%02d:%02d %s", displayHour, minute, second, ampm);
     }
+
+    Serial.println(timeText);
   }
 
   Serial.println(F("=================================================\n"));
 }
 
-// Obtain initial dose with respect to the current day. This is only ran once during setup.
-void initIndex(DoseTime* schedule, int size) {
+// Obtain and update next dose with respect to the current date
+void updateNextDose(time_t now) {
 
-  if (size <= 0) {
-    Serial.println(F("initIndex() - Schedule needs to be larger than 0!"));
+  if (numDoses == 0) {
     return;
   }
 
-  DoseTime dose;
-  struct tm* timeinfo = getNowTime();
+  struct tm nowTime = *localtime(&now);
 
-  dose.weekday = timeinfo->tm_wday;
-  dose.hour = timeinfo->tm_hour;
-  dose.minute = timeinfo->tm_min;
+  nextDoseIndex = 0;
+  nextDoseEpoch = getNextDoseEpoch(doseSchedule[0], now, nowTime);
 
-  // Find the first dose in the future.
-  for (int i = 0; i < size; i++) {
-    if (compareDoseTime(dose, schedule[i])) {
-      currentDoseIndex = i;
-      return;
+  // Check every dose and keep the soonest. While the list is sorted, the next entry may not exactly be the next dose due to DST changes or clock jumps
+  for (uint8_t i = 1; i < numDoses; i++) {
+    time_t doseEpoch = getNextDoseEpoch(doseSchedule[i], now, nowTime);
+
+    if (doseEpoch < nextDoseEpoch) {
+      nextDoseEpoch = doseEpoch;
+      nextDoseIndex = i;
     }
   }
 
-  // Wrap around to the start of the week if no dose if found.
-  currentDoseIndex = 0;
-}
-
-// Obtain and update next dose
-void updateNextDose() {
-
-  if (numDoses == 1) {
-    return;
+  if (debugPrint) {
+    // Print the next dose details
+    Serial.print(F("Next Dose: "));
+    printDose(doseSchedule[nextDoseIndex]);
   }
 
-  // Wrap around to the first scheduled dose if at the end of schedule list.
-  if (isCurrentDoseLastEntry()) {
-    currentDoseIndex = 0;
-  } else {
-    currentDoseIndex++;
-  }
-
-  // Print the next dose details
-  DoseTime nextDose = doseSchedule[currentDoseIndex];
-  Serial.print(F("Next Dose: "));
-  printDose(nextDose);
+  Serial.print(F("\nNext Dose in Epoch: "));
+  printNextDoseEpoch(nextDoseEpoch);
+  Serial.println(F("=================================================\n"));
 }
 
 void handleScheduledDose() {
@@ -501,24 +503,24 @@ void handleScheduledDose() {
     return;
   }
 
-  long timeDiff = ((timeToSeconds(getNowTime()) - doseTimeToSeconds(doseSchedule[currentDoseIndex])) + SECONDS_PER_WEEK) % SECONDS_PER_WEEK;
+  time_t now = getNowEpoch();
 
-  if (timeDiff > DOSE_WINDOW) {
-    doseFiredInWindow = false;  // Reset since we are outside the window now
+  // Do nothing if it's not the dose time
+  if (now < nextDoseEpoch) {
     return;
   }
 
-  if (doseFiredInWindow) {
-    return;  // Skip if the dose has already ran within the dose window
+  if (now - nextDoseEpoch <= DOSE_WINDOW) {
+    runPump("Scheduled Dose!");
+  } else {
+    Serial.println(F("Dose missed by more than DOSE_WINDOW, skipping..."));
   }
 
-  doseFiredInWindow = true;
-  runPump("Scheduled Dose!");
-  updateNextDose();
+  updateNextDose(now);
 }
 
 void printDose(DoseTime dose) {
-  Serial.println(F("-------------------------------------------------"));
+  Serial.println(F("\n-------------------------------------------------"));
   Serial.print(F("Day: "));
 
   if (dose.weekday <= SATURDAY && dose.weekday >= SUNDAY) {
@@ -533,23 +535,15 @@ void printDose(DoseTime dose) {
   Serial.println(dose.hour);
   Serial.print(F("Minute: "));
   Serial.println(dose.minute);
+  Serial.print(F("Second: "));
+  Serial.println(dose.second);
   Serial.print(F("=================================================\n\n"));
 }
 
-// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
-void IRAM_ATTR pumpFailsafeISR() {
-  digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
-  failsafeTripped = true;
-  timer1_disable();
-}
-
-// Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
-// Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this
-void armPumpFailsafe() {
-  failsafeTripped = false;
-  timer1_attachInterrupt(pumpFailsafeISR);
-  timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
-  timer1_write(FAILSAFE_TICKS);
+void printNextDoseEpoch(time_t doseEpoch) {
+  char epochString[32];
+  strftime(epochString, sizeof(epochString), "%a %Y-%m-%d %H:%M %Z", localtime(&doseEpoch));
+  Serial.println(epochString);
 }
 
 void loadUserSchedule() {
@@ -569,6 +563,15 @@ void loadDefaultSchedule() {
 
 //----------------------------------------------------------------------------------------------
 // Time Operations
+
+tm* getNowTime() {
+  time_t now = time(nullptr);
+  return localtime(&now);
+}
+
+time_t getNowEpoch() {
+  return time(nullptr);
+}
 
 // Get the current time in 24-hour format
 void get24Time(char* timeStr, size_t size) {
@@ -629,15 +632,32 @@ void handlePumpOperation() {
     Serial.println(F("Pump failsafe reached, stopping pump!"));
     stopPump("Failsafe loop");
   } else if (elapsed >= PUMP_DURATION) {
-    Serial.println(F("Pump duration reached, stopping pump!"));
-
     // How far past the PUMP_DURATION the normal stop ran (caused via loop() timing)
     // Use the worst value seen to estimate FAILSAFE_MARGIN_ML, if needed
-    Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
-    Serial.print(elapsed - PUMP_DURATION);
-    Serial.println(F(" ms"));
+
+    if (debugPrint) {
+      Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
+      Serial.print(elapsed - PUMP_DURATION);
+      Serial.println(F(" ms"));
+    }
     stopPump("Dose Complete");
   }
+}
+
+// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
+void IRAM_ATTR pumpFailsafeISR() {
+  digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
+  failsafeTripped = true;
+  timer1_disable();
+}
+
+// Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
+//! Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this!
+void armPumpFailsafe() {
+  failsafeTripped = false;
+  timer1_attachInterrupt(pumpFailsafeISR);
+  timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
+  timer1_write(FAILSAFE_TICKS);
 }
 
 void runPump(const char* reason) {
@@ -646,7 +666,7 @@ void runPump(const char* reason) {
     return;
   }
 
-  Serial.println(F("Pump running!"));
+  Serial.println(F("\nPump running!"));
 
   // Default reason message if nothing is passed for the reason parameter
   printLcdLine(LCD_BOTTOM_ROW, reason == nullptr ? "Pumping" : reason);
@@ -728,8 +748,7 @@ void updateDisplay() {
   lcd.clear();
   getDate(dateStr, sizeof(dateStr));
 
-
-  if (timeFormat == 0) {
+  if (!use24HourTime) {
     get12Time(timeStr, sizeof(timeStr));
   } else {
     get24Time(timeStr, sizeof(timeStr));
@@ -738,11 +757,12 @@ void updateDisplay() {
   printLcdLine(LCD_TOP_ROW, dateStr);
   printLcdLine(LCD_BOTTOM_ROW, timeStr);
 
-  Serial.println(dateStr);
-  Serial.println(timeStr);
-  Serial.println(F(""));
+  if (debugPrintClock) {
+    Serial.println(dateStr);
+    Serial.println(timeStr);
+    Serial.println(F(""));
+  }
 }
-
 
 void handleDisplayUpdate() {
   static time_t lastShownTime = 0;
