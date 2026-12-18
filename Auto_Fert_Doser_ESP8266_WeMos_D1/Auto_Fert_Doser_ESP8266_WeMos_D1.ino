@@ -3,6 +3,7 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <algorithm>
+#include <time.h>
 #include <TZ.h>
 
 constexpr bool debugPrint = false;       // Set to true for general printing to Serial
