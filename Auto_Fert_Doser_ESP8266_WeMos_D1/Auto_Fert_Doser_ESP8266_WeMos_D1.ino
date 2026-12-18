@@ -287,12 +287,9 @@ void initDoseSchedule() {
   }
 
   printSchedule();
-  // initIndex(doseSchedule, numDoses);
 
-  updateNextDose(getNowEpoch());
   Serial.println(F("================================================="));
-  Serial.println(F("Next Dose:"));
-  printDose(doseSchedule[nextDoseIndex]);
+  updateNextDose(getNowEpoch());
 }
 
 //----------------------------------------------------------------------------------------------
@@ -489,6 +486,10 @@ void updateNextDose(time_t now) {
   // Print the next dose details
   Serial.print(F("Next Dose: "));
   printDose(doseSchedule[nextDoseIndex]);
+
+  Serial.print(F("\nNext Dose in Epoch: "));
+  printNextDoseEpoch(nextDoseEpoch);
+  Serial.println(F("=================================================\n"));
 }
 
 void handleScheduledDose() {
@@ -529,6 +530,13 @@ void printDose(DoseTime dose) {
   Serial.print(F("Minute: "));
   Serial.println(dose.minute);
   Serial.print(F("=================================================\n\n"));
+}
+
+void printNextDoseEpoch(time_t doseEpoch) {
+  char epochString[32];
+  strftime(epochString, sizeof(epochString), "%a %Y-%m-%d %H:%M %Z", localtime(&doseEpoch));
+  Serial.print(F("\nNext Dose in Epoch: "));
+  Serial.println(epochString);
 }
 
 // A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
