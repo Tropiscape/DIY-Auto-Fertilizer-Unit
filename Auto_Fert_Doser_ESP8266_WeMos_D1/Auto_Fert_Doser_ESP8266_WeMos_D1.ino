@@ -63,6 +63,7 @@ const DoseTime userSchedule[] = {
   // Ex. {SATURDAY, 13, 0} = Saturday @ 1:00 pm or 13:00.
   // Min Hour = 0; Max Hour = 23 (Hour 24 == 0)
   // Min Minute = 0; Max Minute = 59 (Minute 60 == 0)
+  // Min Second = 0; Max Second = 59 (Second 60 == 0)
   // Entries that are out of bounds are DROPPED!
   { SUNDAY, 9, 0 },
   { MONDAY, 9, 0 },
@@ -320,6 +321,7 @@ bool isDateValid(const DoseTime& doseTime) {
 }
 
 // Coverts a doseTime to Epoch with respect to the current date
+// time_t for 64-bit epochs. This is to avoid the 2038 problem
 time_t doseTimeToEpoch(const DoseTime& doseTime, struct tm targetTime, uint8_t daysAhead) {
   targetTime.tm_mday += daysAhead;
   targetTime.tm_hour = doseTime.hour;
@@ -432,6 +434,7 @@ void printSchedule() {
     int hour = doseSchedule[i].hour;
     int minute = doseSchedule[i].minute;
     int second = doseSchedule[i].second;
+    char timeText[16];
 
     Serial.print(F("Dose "));
     Serial.print(i + 1);
@@ -441,26 +444,15 @@ void printSchedule() {
     Serial.print((const char*)pgm_read_ptr(&(weekdayNames[doseSchedule[i].weekday])));
     Serial.print(F(" @ "));
 
-    if (!use24HourTime) {
-      // 12-Hour Format
+    if (use24HourTime) {
+      snprintf(timeText, sizeof(timeText), "%d:%02d:%02d", hour, minute, second);
+    } else {
       uint8_t displayHour = (hour % 12) != 0 ? (hour % 12) : 12;
       const char* ampm = hour < 12 ? "AM" : "PM";
-      Serial.print(displayHour);
-      Serial.print(F(":"));
-
-      if (minute < 10) Serial.print(F("0"));
-      Serial.print(minute);
-      Serial.print(F(" "));
-      Serial.println(ampm);
-    } else {
-      // 24-Hour Format
-      Serial.print(hour);
-      Serial.print(F(":"));
-      if (minute < 10) Serial.print(F("0"));
-      Serial.println(minute);
+      snprintf(timeText, sizeof(timeText), "%d:%02d:%02d %s", displayHour, minute, second, ampm);
     }
-      Serial.print(F(":"));
-      Serial.println(second);
+
+    Serial.println(timeText);
   }
 
   Serial.println(F("=================================================\n"));
