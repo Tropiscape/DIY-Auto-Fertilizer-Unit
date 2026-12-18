@@ -542,7 +542,6 @@ void printDose(DoseTime dose) {
 void printNextDoseEpoch(time_t doseEpoch) {
   char epochString[32];
   strftime(epochString, sizeof(epochString), "%a %Y-%m-%d %H:%M %Z", localtime(&doseEpoch));
-  Serial.print(F("\nNext Dose in Epoch: "));
   Serial.println(epochString);
 }
 
