@@ -382,7 +382,8 @@ int removeDuplicates(DoseTime* schedule, int numberOfDoses) {
 bool isSameDoseTime(const DoseTime& date1, const DoseTime& date2) {
   return date1.weekday == date2.weekday
          && date1.hour == date2.hour
-         && date1.minute == date2.minute;
+         && date1.minute == date2.minute
+         && date1.second == date2.second;
 }
 
 bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
@@ -397,7 +398,12 @@ bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
   }
 
   // If both weekday and hour are the same, compare the minute
-  return date1.minute < date2.minute;
+  if (date1.minute < date2.minute) {
+    return date1.minute < date2.minute;
+  }
+
+  // Otherwise, compare seconds
+  return date1.second < date2.second;
 }
 
 time_t getNextDoseEpoch(const DoseTime& doseTime, time_t now, const struct tm& nowTime) {
@@ -425,6 +431,7 @@ void printSchedule() {
   for (int i = 0; i < numDoses; i++) {
     int hour = doseSchedule[i].hour;
     int minute = doseSchedule[i].minute;
+    int second = doseSchedule[i].second;
 
     Serial.print(F("Dose "));
     Serial.print(i + 1);
@@ -452,6 +459,8 @@ void printSchedule() {
       if (minute < 10) Serial.print(F("0"));
       Serial.println(minute);
     }
+      Serial.print(F(":"));
+      Serial.println(second);
   }
 
   Serial.println(F("=================================================\n"));
@@ -525,6 +534,8 @@ void printDose(DoseTime dose) {
   Serial.println(dose.hour);
   Serial.print(F("Minute: "));
   Serial.println(dose.minute);
+  Serial.print(F("Second: "));
+  Serial.println(dose.second);
   Serial.print(F("=================================================\n\n"));
 }
 
