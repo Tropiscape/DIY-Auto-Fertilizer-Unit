@@ -663,7 +663,7 @@ void runPump(const char* reason) {
     return;
   }
 
-  Serial.println(F("Pump running!"));
+  Serial.println(F("\nPump running!"));
 
   // Default reason message if nothing is passed for the reason parameter
   printLcdLine(LCD_BOTTOM_ROW, reason == nullptr ? "Pumping" : reason);
