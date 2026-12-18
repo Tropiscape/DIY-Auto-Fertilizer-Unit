@@ -311,16 +311,12 @@ bool isDateValid(const DoseTime& doseTime) {
     return false;
   }
 
+  // Prevent any out of bounds seconds
+  if ((doseTime.second < 0) || (doseTime.second > 59)) {
+    return false;
+  }
+
   return true;
-}
-
-tm* getNowTime() {
-  time_t now = time(nullptr);
-  return localtime(&now);
-}
-
-time_t getNowEpoch() {
-  return time(nullptr);
 }
 
 // Coverts a doseTime to Epoch with respect to the current date
@@ -539,22 +535,6 @@ void printNextDoseEpoch(time_t doseEpoch) {
   Serial.println(epochString);
 }
 
-// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
-void IRAM_ATTR pumpFailsafeISR() {
-  digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
-  failsafeTripped = true;
-  timer1_disable();
-}
-
-// Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
-//! Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this!
-void armPumpFailsafe() {
-  failsafeTripped = false;
-  timer1_attachInterrupt(pumpFailsafeISR);
-  timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
-  timer1_write(FAILSAFE_TICKS);
-}
-
 void loadUserSchedule() {
   memcpy(doseSchedule, userSchedule, sizeof(userSchedule));
 
@@ -572,6 +552,15 @@ void loadDefaultSchedule() {
 
 //----------------------------------------------------------------------------------------------
 // Time Operations
+
+tm* getNowTime() {
+  time_t now = time(nullptr);
+  return localtime(&now);
+}
+
+time_t getNowEpoch() {
+  return time(nullptr);
+}
 
 // Get the current time in 24-hour format
 void get24Time(char* timeStr, size_t size) {
@@ -641,6 +630,22 @@ void handlePumpOperation() {
     Serial.println(F(" ms"));
     stopPump("Dose Complete");
   }
+}
+
+// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
+void IRAM_ATTR pumpFailsafeISR() {
+  digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
+  failsafeTripped = true;
+  timer1_disable();
+}
+
+// Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
+//! Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this!
+void armPumpFailsafe() {
+  failsafeTripped = false;
+  timer1_attachInterrupt(pumpFailsafeISR);
+  timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
+  timer1_write(FAILSAFE_TICKS);
 }
 
 void runPump(const char* reason) {
