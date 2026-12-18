@@ -398,7 +398,7 @@ bool compareDoseTime(const DoseTime& date1, const DoseTime& date2) {
   }
 
   // If both weekday and hour are the same, compare the minute
-  if (date1.minute < date2.minute) {
+  if (date1.minute != date2.minute) {
     return date1.minute < date2.minute;
   }
 
