@@ -154,7 +154,7 @@ void initLCD() {
   Serial.println(F("Starting setup..."));
   lcd.clear();
 
-  printLcdLine(LCD_TOP_ROW, "starting");
+  printLcdLine(LCD_TOP_ROW, "Starting");
   printLcdLine(LCD_BOTTOM_ROW, "Setup...");
 }
 
