@@ -90,7 +90,6 @@ constexpr uint8_t PUMP_ACTIVE_STATUS = HIGH;             // Relay/driver that tu
 constexpr uint8_t PUMP_IDLE_STATUS = (PUMP_ACTIVE_STATUS == HIGH) ? LOW : HIGH;
 constexpr uint8_t LCD_TOP_ROW = 0;
 constexpr uint8_t LCD_BOTTOM_ROW = 1;
-// constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
 constexpr unsigned long FAILSAFE_MARGIN_MS = (FAILSAFE_MARGIN_ML / PUMP_CALIBRATION) * 1000.0 + 0.5;  // Failsafe stop time. Dose time + FAILSAFE_MARGIN_ML worth of pumping
 constexpr float MAX_DOSE_AMOUNT = 25.0;                                                               // in mL
 
@@ -103,11 +102,8 @@ constexpr unsigned long WIFI_TIMEOUT = 30000;          // 30 second timeout
 constexpr unsigned long NTP_TIMEOUT = 45000;           // 45 second timeout
 constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;  // Time to display message after successful pump
 
-// Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
-// constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
 constexpr time_t MIN_VALID_EPOCH = 946684800;  // Jan 1, 2000 UTC => for NTP syncs in setup
-// constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
-//
+
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
@@ -120,11 +116,9 @@ static_assert(sizeof(defaultSchedule) / sizeof(defaultSchedule[0]) <= MAX_DOSES,
 // Working copy of the schedule. Only the first numDoses entries are valid.
 DoseTime doseSchedule[MAX_DOSES];
 
-// static_assert(PUMP_DURATION > 0.0, "PUMP_DURATION must be greater than zero!");
 static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zero!");
 static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than zero!");
 static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
-// static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
@@ -251,10 +245,6 @@ void printPumpPinsConfig() {
   Serial.print(F("Max Dose: "));
   Serial.print(MAX_DOSE_AMOUNT);
   Serial.println(" mL");
-  // Serial.print(F("Pump run time: "));
-  // Serial.print(PUMP_DURATION);
-  // Serial.println(F(" ms"));
-  // Serial.print(F("Pump failsafe: "));
   Serial.print(F("Failsafe Margin: "));
   Serial.print(FAILSAFE_MARGIN_MS);
   Serial.println(F(" ms"));
@@ -480,7 +470,6 @@ void printSchedule() {
     Serial.print(timeText);
     Serial.print(F(" @ "));
     Serial.print(doseSchedule[i].amount);
-    // Serial.print(doseAmount);
     Serial.println(F(" mL"));
   }
 
@@ -680,7 +669,6 @@ void armPumpFailsafe(unsigned long maxDuration) {
   failsafeTripped = false;
   timer1_attachInterrupt(pumpFailsafeISR);
   timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
-  // timer1_write(FAILSAFE_TICKS);
   timer1_write(maxDuration * 625UL / 2);
 }
 
