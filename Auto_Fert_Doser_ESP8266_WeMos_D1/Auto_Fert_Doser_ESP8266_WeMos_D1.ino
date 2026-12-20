@@ -31,12 +31,6 @@ enum Weekday : int { SUNDAY = 0,
                      FRIDAY,
                      SATURDAY };
 
-struct DoseTime {
-  int weekday;
-  int hour;
-  int minute;
-  int second = 0;  // Optional
-};
 
 // -----------------------------------------------------------------------------------
 // CHANGE THESE TO CUSTOMIZE SETTINGS
@@ -62,21 +56,28 @@ constexpr float PUMP_OVERSHOOT_ML = 0.1;    // Some pumps tend to overshoot dosa
 constexpr float FAILSAFE_MARGIN_ML = 0.05;  // Upper limit of extra volume the failsafe allows past a normal dose before forcing the pump off
 constexpr long DOSE_WINDOW = 300;           // How late a dose can fire. (in Seconds) Ex. 300 = 5 min
 
+struct DoseTime {
+  int weekday;
+  int hour;
+  int minute;
+  int second = 0;             // Optional
+  float amount = doseAmount;  // in mL (default = whatever doseAmount is)
+};
+
 const DoseTime userSchedule[] = {
   // Format: { Day, Hour (24hr Format), Minute, Second (optional)}
   // Ex. {SATURDAY, 13, 0} = Saturday @ 1:00 pm or 13:00.
   // Min Hour = 0; Max Hour = 23 (Hour 24 == 0)
   // Min Minute = 0; Max Minute = 59 (Minute 60 == 0)
-  // Min Second = 0; Max Second = 59 (Second 60 == 0)
+  // Min Second = 0; Max Second = 59 (Second 60 == 0) | Default = 0 second
+  // Min Dose = 0.2 mL; Max Dose = 25 mL | Default = doseAmount
+
   // Entries that are out of bounds are DROPPED!
-  { SUNDAY, 9, 0 },
-  { MONDAY, 9, 0 },
-  { TUESDAY, 9, 0 },
-  { WEDNESDAY, 9, 0 },
-  { THURSDAY, 9, 0 },
-  { FRIDAY, 9, 0 },
-  { SATURDAY, 12, 0 },
+  { .weekday = MONDAY, .hour = 9, .minute = 0, .second = 0, .amount = doseAmount },
+  { .weekday = WEDNESDAY, .hour = 9, .minute = 0, .second = 0, .amount = doseAmount },
+  { .weekday = FRIDAY, .hour = 9, .minute = 0, .second = 0, .amount = doseAmount },
 };
+
 // -----------------------------------------------------------------------------------
 
 // Constants
@@ -89,8 +90,9 @@ constexpr uint8_t PUMP_ACTIVE_STATUS = HIGH;             // Relay/driver that tu
 constexpr uint8_t PUMP_IDLE_STATUS = (PUMP_ACTIVE_STATUS == HIGH) ? LOW : HIGH;
 constexpr uint8_t LCD_TOP_ROW = 0;
 constexpr uint8_t LCD_BOTTOM_ROW = 1;
-constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
+// constexpr unsigned long PUMP_DURATION = ((doseAmount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
 constexpr unsigned long FAILSAFE_MARGIN_MS = (FAILSAFE_MARGIN_ML / PUMP_CALIBRATION) * 1000.0 + 0.5;  // Failsafe stop time. Dose time + FAILSAFE_MARGIN_ML worth of pumping
+constexpr float MAX_DOSE_AMOUNT = 25.0;                                                               // in mL
 
 constexpr uint8_t DAYS_IN_A_WEEK = 7;
 constexpr unsigned long SECONDS_PER_MINUTE = 60;
@@ -102,10 +104,10 @@ constexpr unsigned long NTP_TIMEOUT = 45000;           // 45 second timeout
 constexpr unsigned long PUMP_MESSAGE_DURATION = 2000;  // Time to display message after successful pump
 
 // Maximum pump runtime failsafe to prevent pump from injecting too much. Pump should never run more than 101% of the actual dose!
-constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
-constexpr time_t MIN_VALID_EPOCH = 946684800;                       // Jan 1, 2000 UTC => for NTP syncs in setup
-constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
-
+// constexpr unsigned long MAX_PUMP_DURATION = PUMP_DURATION + FAILSAFE_MARGIN_MS;
+constexpr time_t MIN_VALID_EPOCH = 946684800;  // Jan 1, 2000 UTC => for NTP syncs in setup
+// constexpr uint32_t FAILSAFE_TICKS = MAX_PUMP_DURATION * 625UL / 2;  // TIM_DIV256 = 312.5 ticks per ms
+//
 constexpr DoseTime defaultSchedule[1] = {
   { SUNDAY, 12, 0 },
 };
@@ -118,20 +120,22 @@ static_assert(sizeof(defaultSchedule) / sizeof(defaultSchedule[0]) <= MAX_DOSES,
 // Working copy of the schedule. Only the first numDoses entries are valid.
 DoseTime doseSchedule[MAX_DOSES];
 
-static_assert(PUMP_DURATION > 0.0, "PUMP_DURATION must be greater than zero!");
+// static_assert(PUMP_DURATION > 0.0, "PUMP_DURATION must be greater than zero!");
 static_assert(PUMP_CALIBRATION > 0.0, "PUMP_CALIBRATION must be greater than zero!");
 static_assert(PUMP_OVERSHOOT_ML >= 0.0, "PUMP_OVERSHOOT_ML must be greater than zero!");
 static_assert(doseAmount > PUMP_OVERSHOOT_ML, "doseAmount must be greater than zero!");
-static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
+// static_assert(FAILSAFE_TICKS <= 8388607, "MAX_PUMP_DURATION is longer than Timer1 can count (~26.8 s)");
 static_assert(LCD_COLUMNS >= 16, "Display text needs to be for at least 16 columns!");
 static_assert(LCD_ROWS >= 2, "Display layout needs at least 2 rows!");
 static_assert(FAILSAFE_MARGIN_MS >= 20, "FAILSAFE_MARGIN_ML is too small, normal stops may trip the failsafe!");
+static_assert(doseAmount <= MAX_DOSE_AMOUNT, "doseAmount must not be greater than MAX_DOSE_AMOUNT!");
 
 volatile bool failsafeTripped = false;
 
 // Global variables
 unsigned long lastDisplayUpdate = 0;
 unsigned long pumpStartTime = 0;
+unsigned long pumpDuration = 0;  // Runtime of the current dose in milliseconds
 int numDoses = 0;
 int nextDoseIndex = 0;
 int buttonState = HIGH;
@@ -244,11 +248,15 @@ void printPumpPinsConfig() {
   Serial.println(F("================================================="));
   Serial.println(F("              INITIALIZING PUMP PINS             "));
   Serial.println(F("================================================="));
-  Serial.print(F("Pump run time: "));
-  Serial.print(PUMP_DURATION);
-  Serial.println(F(" ms"));
-  Serial.print(F("Pump failsafe: "));
-  Serial.print(MAX_PUMP_DURATION);
+  Serial.print(F("Max Dose: "));
+  Serial.print(MAX_DOSE_AMOUNT);
+  Serial.println(" mL");
+  // Serial.print(F("Pump run time: "));
+  // Serial.print(PUMP_DURATION);
+  // Serial.println(F(" ms"));
+  // Serial.print(F("Pump failsafe: "));
+  Serial.print(F("Failsafe Margin: "));
+  Serial.print(FAILSAFE_MARGIN_MS);
   Serial.println(F(" ms"));
   Serial.print(F("================================================="));
   Serial.print(F("\n\n"));
@@ -321,6 +329,11 @@ bool isDateValid(const DoseTime& doseTime) {
     return false;
   }
 
+  // Prevent any dose amounts out of bounds
+  if (doseTime.amount <= PUMP_OVERSHOOT_ML || doseTime.amount > MAX_DOSE_AMOUNT) {
+    return false;
+  }
+
   return true;
 }
 
@@ -335,6 +348,13 @@ time_t doseTimeToEpoch(const DoseTime& doseTime, struct tm targetTime, uint8_t d
 
   return mktime(&targetTime);
 }
+
+constexpr unsigned long doseToDuration(float amount) {
+  return ((amount - PUMP_OVERSHOOT_ML) / PUMP_CALIBRATION) * 1000.0 + 0.5;
+}
+
+// Timer1's 23-bit max for ESP8266
+static_assert((doseToDuration(MAX_DOSE_AMOUNT) + FAILSAFE_MARGIN_MS) * 625UL / 2 <= 8388607, "MAX_DOSE_AMOUNT must be 25 mL! Otherwise, it is longer than Timer1 can count (~26.8 sec)");
 
 // Moves valid doses to the front of the array, anything past the returned count is leftover. Returns the number of valid doses (0 if none are valid).
 int removeInvalidDoses(DoseTime* schedule, int numberOfDoses) {
@@ -363,7 +383,8 @@ void sortSchedule(DoseTime* schedule, int numberOfDoses) {
   }
 
   // 'schedule + numberOfDoses' points one past the last dose
-  std::sort(schedule, schedule + numberOfDoses, compareDoseTime);
+  // std::stable_sort keeps the first entry
+  std::stable_sort(schedule, schedule + numberOfDoses, compareDoseTime);
 }
 
 // Schedule must be sorted first so duplicates are next to each other. Moves unique doses to the front of the array, anything past the returned count is leftover. Returns the number of unique doses.
@@ -432,10 +453,7 @@ void printSchedule() {
   Serial.println(F("================================================="));
   Serial.print(F("Total Doses: "));
   Serial.print(numDoses);
-  Serial.print(F(" @ "));
-  Serial.print(doseAmount);
-  Serial.println(F(" mL"));
-  Serial.println(F("-------------------------------------------------"));
+  Serial.println(F("\n-------------------------------------------------"));
 
   for (int i = 0; i < numDoses; i++) {
     int hour = doseSchedule[i].hour;
@@ -459,7 +477,11 @@ void printSchedule() {
       snprintf(timeText, sizeof(timeText), "%d:%02d:%02d %s", displayHour, minute, second, ampm);
     }
 
-    Serial.println(timeText);
+    Serial.print(timeText);
+    Serial.print(F(" @ "));
+    Serial.print(doseSchedule[i].amount);
+    // Serial.print(doseAmount);
+    Serial.println(F(" mL"));
   }
 
   Serial.println(F("=================================================\n"));
@@ -493,7 +515,7 @@ void updateNextDose(time_t now) {
     printDose(doseSchedule[nextDoseIndex]);
   }
 
-  Serial.print(F("\nNext Dose in Epoch: "));
+  Serial.print(F("Next Dose in Epoch: "));
   printNextDoseEpoch(nextDoseEpoch);
   Serial.println(F("=================================================\n"));
 }
@@ -511,7 +533,7 @@ void handleScheduledDose() {
   }
 
   if (now - nextDoseEpoch <= DOSE_WINDOW) {
-    runPump("Scheduled Dose!");
+    runPump("Scheduled Dose!", doseSchedule[nextDoseIndex].amount);
   } else {
     Serial.println(F("Dose missed by more than DOSE_WINDOW, skipping..."));
   }
@@ -537,6 +559,8 @@ void printDose(DoseTime dose) {
   Serial.println(dose.minute);
   Serial.print(F("Second: "));
   Serial.println(dose.second);
+  Serial.print(F("Dose Amount: "));
+  Serial.println(dose.amount);
   Serial.print(F("=================================================\n\n"));
 }
 
@@ -628,39 +652,39 @@ void handlePumpOperation() {
   if (failsafeTripped) {
     Serial.println(F("Timer1 failsafe tripped! Pump was forced off!"));
     stopPump("Failsafe stop!");
-  } else if (elapsed >= MAX_PUMP_DURATION) {
+  } else if (elapsed >= pumpDuration + FAILSAFE_MARGIN_MS) {
     Serial.println(F("Pump failsafe reached, stopping pump!"));
     stopPump("Failsafe loop");
-  } else if (elapsed >= PUMP_DURATION) {
-    // How far past the PUMP_DURATION the normal stop ran (caused via loop() timing)
+  } else if (elapsed >= pumpDuration) {
+    // How far past the dose's set amount the normal stop ran (caused via loop() timing)
     // Use the worst value seen to estimate FAILSAFE_MARGIN_ML, if needed
-
     if (debugPrint) {
       Serial.print(F("Pump duration reached, stopping pump! Pump is late by "));
-      Serial.print(elapsed - PUMP_DURATION);
+      Serial.print(elapsed - pumpDuration);
       Serial.println(F(" ms"));
     }
     stopPump("Dose Complete");
   }
 }
 
-// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via MAX_PUMP DURATION. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
+// A Timer1 interrupt for forcing the pump off if loop() hasn't stopped it via the current dose's failsafe time. Using IRAM_ATTR to keep it in RAM, so it can run while any flashing is busy
 void IRAM_ATTR pumpFailsafeISR() {
   digitalWrite(PUMP_PIN, PUMP_IDLE_STATUS);
   failsafeTripped = true;
   timer1_disable();
 }
 
-// Starts a Timer1 countdown of MAX_PUMP_DURATION. Used after the pump has been turned on
+// Starts a Timer1 countdown of the current dose's failsafe time. Used after the pump has been turned on
 //! Heads up as analogWrite(), tone(), and Servo also use Timer1 and will break this!
-void armPumpFailsafe() {
+void armPumpFailsafe(unsigned long maxDuration) {
   failsafeTripped = false;
   timer1_attachInterrupt(pumpFailsafeISR);
   timer1_enable(TIM_DIV256, TIM_EDGE, TIM_SINGLE);
-  timer1_write(FAILSAFE_TICKS);
+  // timer1_write(FAILSAFE_TICKS);
+  timer1_write(maxDuration * 625UL / 2);
 }
 
-void runPump(const char* reason) {
+void runPump(const char* reason, float amount) {
   if (pumpActivated) {
     Serial.println(F("Pump already active, ignoring activation request"));
     return;
@@ -673,9 +697,10 @@ void runPump(const char* reason) {
 
   pumpActivated = true;
   pumpStartTime = millis();
+  pumpDuration = doseToDuration(amount);
 
   // Make sure that the pump is never on without guarding it
-  armPumpFailsafe();
+  armPumpFailsafe(pumpDuration + FAILSAFE_MARGIN_MS);
   digitalWrite(PUMP_PIN, PUMP_ACTIVE_STATUS);
 }
 
@@ -730,7 +755,8 @@ void handleButtonPress() {
     if (reading != buttonState) {
       buttonState = reading;
       if (buttonState == LOW && !pumpActivated) {
-        runPump("Manual Release");
+        // Use the doseAmount set
+        runPump("Manual Release", doseAmount);
       }
     }
   }
