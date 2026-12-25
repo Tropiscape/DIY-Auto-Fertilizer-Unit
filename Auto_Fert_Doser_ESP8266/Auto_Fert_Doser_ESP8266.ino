@@ -81,8 +81,8 @@ const DoseTime userSchedule[] = {
 // -----------------------------------------------------------------------------------
 
 // Constants
-constexpr int PUMP_PIN = 6;
-constexpr int BUTTON_PIN = 7;
+constexpr int PUMP_PIN = 12;    // GPIO12 = D6 on the WeMos D1 and NodeMCU. Never use GPIO6 to GPIO11, the flash chip needs them!
+constexpr int BUTTON_PIN = 13;  // GPIO13 = D7 on the WeMos D1 and NodeMCU
 constexpr unsigned long DEBOUNCE_DELAY = 50;             // Delay for button debounce (in milliseconds)
 constexpr unsigned long DISPLAY_UPDATE_INTERVAL = 1000;  // Interval for updating the display (in milliseconds)
 constexpr unsigned int WIFI_POWER = 15;                  // Low-Power WiFi mode

@@ -64,7 +64,7 @@ There were times when I completely forgot to fertilizer my planted aquarium. Mor
 
 - [Arduino IDE](https://www.arduino.cc/en/software) or any other IDE's that can upload to an Arduino.
 
-- ***RTClib***, ***Wire***, ***LiquidCrystal_I2C***, ***EEPROM***, ***avr/wdt***, and ***AceSorting*** Arduino Libraries.
+- ***RTClib*** and ***LiquidCrystal_I2C*** Arduino Libraries. (***Wire*** is also used, but it is already included with the Arduino IDE)
   
   - In Arduino IDE: Tools → Manage Libraries → Search and Install required libraries.
 
